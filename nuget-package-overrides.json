@@ -1,0 +1,8 @@
+[
+  {
+    "Id": "Microsoft.Testing.Extensions.CodeCoverage",
+    "Version": "18.6.2",
+    "License": "MIT",
+    "LicenseUrl": "https://github.com/microsoft/codecoverage/blob/main/LICENSE"
+  }
+]

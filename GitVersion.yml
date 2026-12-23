@@ -1,0 +1,23 @@
+# GitVersion Configuration (v7 structure)
+
+# Version calculation
+calculation:
+  mode: ContinuousDelivery       # Workflow mode
+  increment: Inherit             # Inherit increment from a previous version
+  tag-prefix: '[vV]'             # Tag prefix for versioning
+
+  # Commit message incrementing
+  commit-message-incrementing: Enabled
+
+  # Version increment rules
+  major-version-bump-message: '\+semver:\s?(major)'
+  minor-version-bump-message: '\+semver:\s?(minor)'
+  patch-version-bump-message: '\+semver:\s?(patch)'
+
+  # Ignore settings
+  ignore:
+    sha: [ ]
+
+# Output settings
+output:
+  update-build-number: true      # Update CI/CD build number

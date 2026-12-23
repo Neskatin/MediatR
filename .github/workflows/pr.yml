@@ -1,0 +1,73 @@
+# =============================================================================
+# Workflow: pr.yml
+#
+# Purpose:
+#   Pull request validation for Blueprint.Dotnet.
+#
+# Supports:
+#   - GitHub-hosted runners
+#   - Self-hosted Linux runners (runsOn input of the reusable workflows)
+#
+# Features:
+#   - Lint, test, build, and package
+#   - No artifact uploads, publishing, or deployment
+#
+# Triggers:
+#   - PR: pull requests targeting main
+#   - Manual: workflow_dispatch
+#
+# Templates:
+#   - Neskatin/Workflows@v1.0.1
+# =============================================================================
+
+name: PR Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ============================================================
+  # Version
+  # Run-name based version, only used to stamp the package.
+  # ============================================================
+  version:
+    name: "PR: Version"
+    if: github.repository != 'Neskatin/Blueprint.Dotnet' # blueprint-guard
+    uses: Neskatin/Workflows/.github/workflows/build-version.yml@v1.0.1
+    with:
+      rootDirectory: .
+
+  # ============================================================
+  # PR Validation
+  # Includes lint, tests, build, and package.
+  # Does not upload artifacts or deploy.
+  # ============================================================
+  build:
+    name: "PR: Build"
+    needs: version
+    uses: Neskatin/Workflows/.github/workflows/build-dotnet.yml@v1.0.1
+    with:
+      rootDirectory: .
+      lint: true
+      test: true
+      testRunner: mtp
+      nugetLockFile: true
+      nugetAuditEnabled: false
+      publishTargets: >-
+        [
+          {"projects": "src/**/*.csproj", "mode": "nuget", "includeSymbols": true}
+        ]
+      publishArtifacts: false
+      version: ${{ needs.version.outputs.json }}
+      artifactSuffix: _pr

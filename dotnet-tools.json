@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "nuget-license": {
+      "version": "4.0.21",
+      "commands": [
+        "nuget-license"
+      ],
+      "rollForward": false
+    },
+    "dotnet-reportgenerator-globaltool": {
+      "version": "5.6.3",
+      "commands": [
+        "reportgenerator"
+      ],
+      "rollForward": false
+    },
+    "gitversion.tool": {
+      "version": "7.0.2",
+      "commands": [
+        "dotnet-gitversion"
+      ],
+      "rollForward": false
+    }
+  }
+}

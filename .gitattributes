@@ -1,0 +1,126 @@
+# ==========================================
+# Normalize text files by default
+# ==========================================
+* text=auto
+
+# ==========================================
+# Source files (.NET, Rust, Angular) - LF
+# ==========================================
+*.cs                text eol=lf
+*.csx               text eol=lf
+*.vb                text eol=lf
+*.vbx               text eol=lf
+*.fs                text eol=lf
+*.fsx               text eol=lf
+*.rs                text eol=lf
+*.js                text eol=lf
+*.jsx               text eol=lf
+*.ts                text eol=lf
+*.tsx               text eol=lf
+*.mjs               text eol=lf
+*.cjs               text eol=lf
+*.html              text eol=lf
+*.css               text eol=lf
+*.scss              text eol=lf
+*.sass              text eol=lf
+*.less              text eol=lf
+
+# ==========================================
+# .NET project/solution/config - LF
+# ==========================================
+*.sln               text eol=lf
+*.slnx              text eol=lf
+*.csproj            text eol=lf
+*.vbproj            text eol=lf
+*.fsproj            text eol=lf
+*.props             text eol=lf
+*.targets           text eol=lf
+*.ruleset           text eol=lf
+*.editorconfig      text eol=lf
+*.json              text eol=lf
+*.jsonc             text eol=lf
+*.xml               text eol=lf
+*.xaml              text eol=lf
+*.resx              text eol=lf
+*.config            text eol=lf
+*.razor             text eol=lf
+*.cshtml            text eol=lf
+*.vbhtml            text eol=lf
+
+# ==========================================
+# Rust / package metadata - LF
+# ==========================================
+Cargo.toml          text eol=lf
+Cargo.lock          text eol=lf
+rustfmt.toml        text eol=lf
+clippy.toml         text eol=lf
+
+# ==========================================
+# Angular/frontend and docs - LF
+# ==========================================
+*.md                text eol=lf
+*.yml               text eol=lf
+*.yaml              text eol=lf
+*.toml              text eol=lf
+*.npmrc             text eol=lf
+*.yarnrc            text eol=lf
+*.gitignore         text eol=lf
+*.gitattributes     text eol=lf
+Dockerfile          text eol=lf
+*.dockerfile        text eol=lf
+.dockerignore       text eol=lf
+
+# ==========================================
+# Script files
+# ==========================================
+*.sh                text eol=lf
+*.bash              text eol=lf
+*.zsh               text eol=lf
+*.bat               text eol=crlf
+*.cmd               text eol=crlf
+*.ps1               text eol=crlf
+*.psm1              text eol=crlf
+
+# ==========================================
+# Diff behavior for lock and generated map files
+# ==========================================
+*.lock              text eol=lf
+*.min.js            -diff
+*.min.css           -diff
+*.map               -diff
+
+# ==========================================
+# Binary artifacts (no conversion)
+# ==========================================
+*.png               binary
+*.jpg               binary
+*.jpeg              binary
+*.gif               binary
+*.ico               binary
+*.bmp               binary
+*.tiff              binary
+*.webp              binary
+*.pdf               binary
+*.zip               binary
+*.gz                binary
+*.tar               binary
+*.rar               binary
+*.7z                binary
+*.dll               binary
+*.exe               binary
+*.pdb               binary
+*.so                binary
+*.dylib             binary
+*.nupkg             binary
+*.snupkg            binary
+
+# ==========================================
+# Certificates / keys
+# ==========================================
+*.pem               -text
+*.crt               -text
+*.cer               -text
+*.key               -text
+*.der               -text
+*.pfx               -text
+*.p12               -text

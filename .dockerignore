@@ -1,0 +1,98 @@
+# ==========================================
+# VCS / IDE / OS
+# ==========================================
+.git/
+.gitignore
+.gitattributes
+.editorconfig
+.idea/
+.vscode/
+.vs/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*.bak
+
+# ==========================================
+# Shared local-only files
+# ==========================================
+*.log
+logs/
+*.out
+*.err
+.env
+.env.*
+!.env.example
+!.env.template
+secrets/
+*.pfx
+*.snk
+*.publishsettings
+
+# ==========================================
+# .NET artifacts
+# ==========================================
+**/bin/
+**/obj/
+**/[Dd]ebug/
+**/[Rr]elease/
+**/[Tt]est[Rr]esult*/
+**/TestResults/
+**/artifacts/
+BenchmarkDotNet.Artifacts/
+_ReSharper*/
+*.user
+*.suo
+*.rsuser
+*.userprefs
+*.csproj.user
+*.vbproj.user
+*.fsproj.user
+*.nupkg
+*.snupkg
+*.binlog
+
+# ==========================================
+# Rust artifacts
+# ==========================================
+**/target/
+**/*.rs.bk
+
+# ==========================================
+# Angular / Node artifacts
+# ==========================================
+**/node_modules/
+**/dist/
+**/.angular/
+**/.cache/
+**/coverage/
+**/.eslintcache
+**/.stylelintcache
+**/.parcel-cache/
+**/.turbo/
+**/.vite/
+**/.next/
+**/.nuxt/
+**/tmp/
+**/temp/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ==========================================
+# Optional frontend output folders
+# ==========================================
+wwwroot/
+ClientBin/
+_sass-cache/
+bower_components/
+
+# ==========================================
+# Docker / Compose local overrides
+# ==========================================
+docker-compose.override.yml
+docker-compose.*.local.yml
+*.local.dockerfile

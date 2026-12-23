@@ -1,0 +1,108 @@
+# ==========================================
+# OS / IDE / editor
+# ==========================================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.vs/
+*.swp
+*.swo
+*.tmp
+*.bak
+*.orig
+.run/
+
+# ==========================================
+# Shared logs / temp / env / secrets
+# ==========================================
+*.log
+logs/
+*.out
+*.err
+.env
+.env.*
+!.env.example
+!.env.template
+secrets/
+*.pfx
+*.snk
+*.publishsettings
+appsettings.Local.json
+appsettings.local.json
+local.settings.json
+
+# ==========================================
+# .NET / C# / F#
+# ==========================================
+**/bin/
+**/obj/
+**/[Dd]ebug/
+**/[Rr]elease/
+**/x64/
+**/x86/
+**/artifacts/
+**/[Tt]est[Rr]esult*/
+**/TestResults/
+*.user
+*.suo
+*.rsuser
+*.userprefs
+*.csproj.user
+*.vbproj.user
+*.fsproj.user
+*.cache
+*.binlog
+*.nupkg
+*.snupkg
+*.coverage
+*.coveragexml
+BenchmarkDotNet.Artifacts/
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+_NCrunch_*
+nCrunchTemp_*
+*.dotCover
+
+# ==========================================
+# Rust
+# ==========================================
+**/target/
+**/*.rs.bk
+
+# ==========================================
+# Node / Angular
+# ==========================================
+**/node_modules/
+**/dist/
+**/.angular/
+**/.cache/
+**/coverage/
+**/.eslintcache
+**/.stylelintcache
+**/.parcel-cache/
+**/.turbo/
+**/.vite/
+**/.next/
+**/.nuxt/
+**/tmp/
+**/temp/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ==========================================
+# Web output folders
+# ==========================================
+wwwroot/
+ClientBin/
+_sass-cache/
+bower_components/
+
+# ==========================================
+# Containers / local overrides
+# ==========================================
+docker-compose.override.yml
+docker-compose.*.local.yml

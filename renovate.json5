@@ -1,0 +1,128 @@
+// ============================================================
+// Config: renovate.json5
+//
+// Purpose:
+//   Configures the Mend Renovate GitHub App to keep NuGet,
+//   .NET SDK, and GitHub Actions dependencies up to date
+//   via automated PRs.
+//
+// Features:
+//   - Groups minor/patch NuGet updates into a single PR
+//   - Separates major NuGet bumps for careful review
+//   - Updates .NET SDK (global.json) and .NET tools manifest
+//   - Runs monthly (first day of the month, before 04:00 UTC)
+//   - Uses package sources from NuGet.config
+//   - Authenticates GitHub Packages via a Mend app secret
+//
+// Requirements:
+//   - Mend Renovate GitHub App installed for this repository
+//     (https://github.com/apps/renovate)
+//   - Secret GITHUB_PACKAGES_TOKEN (classic PAT with read:packages)
+//     defined for the org or repository in the Mend developer
+//     portal (https://developer.mend.io)
+// ============================================================
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+
+  // Inherit sensible defaults from Renovate's base config
+  "extends": [
+    "config:recommended"
+  ],
+
+  // Run monthly; security updates (vulnerabilityAlerts) ignore the schedule
+  "timezone": "Etc/UTC",
+  "schedule": ["* 0-3 1 * *"],
+
+  // Require manual merging for every Renovate PR
+  "automerge": false,
+
+  // Labels applied to every Renovate PR
+  "labels": ["dependencies", "renovate"],
+
+  // Default project version bump for dependency updates
+  "prBodyNotes": [
+    "### Version bump\n\n+semver: patch"
+  ],
+
+  // Keep the noise manageable
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+
+  // Branch naming convention
+  "branchPrefix": "renovate/",
+
+  // Renovate reads package sources from NuGet.config.
+  // The GitHub App token cannot read GitHub Packages, so the NuGet feed is
+  // authenticated with a secret stored in the Mend developer portal.
+  // Never put a plain token into this file.
+  "hostRules": [
+    {
+      "description": "Authenticate the GitHub Packages NuGet feed",
+      "hostType": "nuget",
+      "matchHost": "https://nuget.pkg.github.com/",
+      "username": "renovate",
+      "password": "{{ secrets.GITHUB_PACKAGES_TOKEN }}"
+    }
+  ],
+
+  // --------------------------------------------------------
+  // Package rules
+  // --------------------------------------------------------
+  "packageRules": [
+    // Raise the minimum for bare PackageVersion values such as "18.5.1".
+    {
+      "description": "Bump NuGet package versions",
+      "matchDatasources": ["nuget"],
+      "rangeStrategy": "bump"
+    },
+
+    // Group all non-major NuGet updates into one PR
+    {
+      "description": "Group minor and patch NuGet updates",
+      "matchCategories": ["dotnet"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "nuget-minor-patch",
+      "automerge": false
+    },
+
+    // Major NuGet bumps get their own PR for careful review
+    {
+      "description": "Separate major NuGet updates",
+      "matchCategories": ["dotnet"],
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+
+    // Update the .NET SDK in global.json
+    {
+      "description": "Update .NET SDK version in global.json",
+      "matchCategories": ["dotnet"],
+      "matchFileNames": ["**/global.json"],
+      "groupName": null,
+      "automerge": false,
+      "separateMinorPatch": true
+    },
+
+    // Update the .NET Tools manifest
+    {
+      "description": "Update .NET tools separately",
+      "matchCategories": ["dotnet"],
+      "matchFileNames": ["**/dotnet-tools.json"],
+      "groupName": null,
+      "automerge": false
+    },
+
+    {
+      "description": "Require manual merge for all dependency updates",
+      "matchPackageNames": ["*"],
+      "automerge": false
+    }
+  ],
+
+  // Create security PRs from GitHub Dependabot alerts (requires the alerts to be
+  // enabled and a token that can read them). The nightly workflow additionally
+  // runs NuGet Audit for vulnerability detection.
+  "vulnerabilityAlerts": {
+    "labels": ["security"]
+  }
+}

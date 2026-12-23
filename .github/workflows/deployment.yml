@@ -1,0 +1,120 @@
+# =============================================================================
+# Workflow: deployment.yml
+#
+# Purpose:
+#   Deployment workflow for Blueprint.Dotnet.
+#
+# Supports:
+#   - GitHub-hosted runners
+#   - Self-hosted Linux runners (runsOn input of the reusable workflows)
+#
+# Features:
+#   - Semantic versioning via GitVersion
+#   - NuGet package publishing to GitHub Packages
+#   - Repository tagging (v<version> and latest)
+#
+# Triggers:
+#   - Deployment: push on main when source/package-affecting files change,
+#     or manual run on main
+#
+# Templates:
+#   - Neskatin/Workflows@v1.0.1
+# =============================================================================
+
+name: Deployment
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - src/**
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - README.md
+      - LICENSE
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+# Only one deployment at a time; a newer pending run replaces an older pending one.
+concurrency:
+  group: deployment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ============================================================
+  # Version
+  # Calculates the semantic version with GitVersion.
+  # ============================================================
+  version:
+    name: "Deployment: Version"
+    if: github.repository != 'Neskatin/Blueprint.Dotnet' && github.ref == 'refs/heads/main' # blueprint-guard
+    uses: Neskatin/Workflows/.github/workflows/build-version.yml@v1.0.1
+    with:
+      rootDirectory: .
+      versionSource: semver
+      config: GitVersion.yml
+
+  # ============================================================
+  # Deployment Build
+  # Builds and uploads the NuGet packages.
+  # No lint/test — relies on PR validation having passed.
+  # ============================================================
+  build:
+    name: "Deployment: Build"
+    needs: version
+    uses: Neskatin/Workflows/.github/workflows/build-dotnet.yml@v1.0.1
+    with:
+      rootDirectory: .
+      lint: false
+      test: false
+      testRunner: mtp
+      nugetLockFile: true
+      nugetAuditEnabled: false
+      publishTargets: >-
+        [
+          {"projects": "src/**/*.csproj", "mode": "nuget", "includeSymbols": true}
+        ]
+      publishArtifacts: true
+      version: ${{ needs.version.outputs.json }}
+      artifactSuffix: _deployment
+
+  # ============================================================
+  # Publish NuGet
+  # Publishes the NuGet packages to GitHub Packages.
+  # ============================================================
+  publish_nuget:
+    name: "Publish: NuGet"
+    needs: build
+    permissions:
+      contents: read
+      packages: write
+    uses: Neskatin/Workflows/.github/workflows/publish-nuget-github.yml@v1.0.1
+    with:
+      artifactName: nuget-packages_deployment
+      skipDuplicate: true
+      dotnetVersion: ${{ needs.build.outputs.dotnetVersion }}
+      environment: Blueprint.Dotnet
+
+  # ============================================================
+  # Tag Repository
+  # Tags the released commit with v<version> and moves 'latest'.
+  # ============================================================
+  tag_repository:
+    name: "Tag Repository"
+    needs: [version, publish_nuget]
+    permissions:
+      contents: write
+    uses: Neskatin/Workflows/.github/workflows/deploy-tag-repository.yml@v1.0.1
+    with:
+      tags: >-
+        [
+          {"prefix": "v", "useVersionCore": true, "annotated": true, "force": false},
+          {"customTag": "latest", "annotated": true, "force": true}
+        ]
+      version: ${{ needs.version.outputs.json }}
+      environment: Blueprint.Dotnet
