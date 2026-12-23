@@ -11,14 +11,27 @@ namespace SecureHive.MediatR.SourceGenerators;
 internal static class GlobalPipelineBehaviorProvider
 {
     /// <summary>
+    /// Finds calls that look like global registrations by syntax; <see cref="Collect"/> verifies them.
+    /// </summary>
+    public static IncrementalValueProvider<ImmutableArray<InvocationExpressionSyntax>> CollectRegistrations(IncrementalGeneratorInitializationContext context)
+    {
+        return context.SyntaxProvider.CreateSyntaxProvider(
+                static (node, _) => node is InvocationExpressionSyntax invocation
+                    && GetMethodName(invocation) == GeneratorConstants.GlobalRegistrationMethodName,
+                static (syntaxContext, _) => (InvocationExpressionSyntax)syntaxContext.Node)
+            .Collect();
+    }
+
+    /// <summary>
     /// Collects each global behavior once. A service collection registration takes precedence over the attribute.
     /// </summary>
     public static ImmutableArray<GlobalPipelineBehavior> Collect(
         Compilation compilation,
         IEnumerable<INamedTypeSymbol> sourceTypes,
+        ImmutableArray<InvocationExpressionSyntax> registrations,
         ImmutableArray<Diagnostic>.Builder diagnostics)
     {
-        var candidates = GetRegisteredBehaviors(compilation, diagnostics)
+        var candidates = GetRegisteredBehaviors(compilation, registrations, diagnostics)
             .Concat(GetMarkedBehaviors(compilation, sourceTypes, diagnostics));
 
         return candidates
@@ -47,43 +60,29 @@ internal static class GlobalPipelineBehaviorProvider
 
     private static IEnumerable<GlobalPipelineBehavior> GetRegisteredBehaviors(
         Compilation compilation,
+        ImmutableArray<InvocationExpressionSyntax> registrations,
         ImmutableArray<Diagnostic>.Builder diagnostics)
     {
-        foreach (var syntaxTree in compilation.SyntaxTrees)
+        foreach (var invocation in registrations)
         {
-            var invocations = syntaxTree.GetRoot().DescendantNodes()
-                .OfType<InvocationExpressionSyntax>()
-                .Where(static invocation => GetMethodName(invocation) == GeneratorConstants.GlobalRegistrationMethodName)
-                .ToArray();
-
-            if (invocations.Length == 0)
+            if (compilation.GetSemanticModel(invocation.SyntaxTree).GetOperation(invocation) is not IInvocationOperation operation
+                || operation.TargetMethod.ContainingType.ToDisplayString() != GeneratorConstants.ServiceCollectionExtensionsName)
             {
                 continue;
             }
 
-            var semanticModel = compilation.GetSemanticModel(syntaxTree);
-
-            foreach (var invocation in invocations)
+            if (GetArgument(operation, "behaviorType") is not ITypeOfOperation { TypeOperand: INamedTypeSymbol typeOperand }
+                || GetArgument(operation, "order")?.ConstantValue is not { HasValue: true, Value: int order })
             {
-                if (semanticModel.GetOperation(invocation) is not IInvocationOperation operation
-                    || operation.TargetMethod.ContainingType.ToDisplayString() != GeneratorConstants.ServiceCollectionExtensionsName)
-                {
-                    continue;
-                }
+                Report(diagnostics, invocation.GetLocation(), invocation.ToString(), "the behavior must be a typeof expression and the order a constant");
+                continue;
+            }
 
-                if (GetArgument(operation, "behaviorType") is not ITypeOfOperation { TypeOperand: INamedTypeSymbol typeOperand }
-                    || GetArgument(operation, "order")?.ConstantValue is not { HasValue: true, Value: int order })
-                {
-                    Report(diagnostics, invocation.GetLocation(), invocation.ToString(), "the behavior must be a typeof expression and the order a constant");
-                    continue;
-                }
+            var behaviorType = typeOperand.IsUnboundGenericType ? typeOperand.OriginalDefinition : typeOperand;
 
-                var behaviorType = typeOperand.IsUnboundGenericType ? typeOperand.OriginalDefinition : typeOperand;
-
-                if (IsUsable(compilation, behaviorType, invocation.GetLocation(), diagnostics))
-                {
-                    yield return new(behaviorType, order);
-                }
+            if (IsUsable(compilation, behaviorType, invocation.GetLocation(), diagnostics))
+            {
+                yield return new(behaviorType, order);
             }
         }
     }

@@ -7,24 +7,26 @@ namespace SecureHive.MediatR.SourceGenerators;
 internal static class PipelineBehaviorProvider
 {
     public static IncrementalValueProvider<PipelineBehaviorCollection> Collect(IncrementalGeneratorInitializationContext context)
-        => context.CompilationProvider.Select(static (compilation, _) => Collect(compilation));
+        => context.CompilationProvider
+            .Combine(GlobalPipelineBehaviorProvider.CollectRegistrations(context))
+            .Select(static (source, cancellationToken) => Collect(source.Left, source.Right, cancellationToken));
 
-    private static PipelineBehaviorCollection Collect(Compilation compilation)
+    private static PipelineBehaviorCollection Collect(
+        Compilation compilation,
+        ImmutableArray<InvocationExpressionSyntax> registrations,
+        CancellationToken cancellationToken)
     {
-        var typeSymbols = GetSourceTypes(compilation)
-            .Where(static typeSymbol => typeSymbol is { IsAbstract: false, TypeKind: TypeKind.Class or TypeKind.Struct })
-            .ToArray();
+        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+        var typeSymbols = SourceTypeProvider.GetConcreteTypes(compilation, cancellationToken).ToArray();
 
         var requests = typeSymbols
             .Select(static typeSymbol => RequestSymbolHelpers.GetPipelineTarget(typeSymbol))
             .Where(static target => target is not null)
             .Select(static target => target!)
-            .GroupBy(static target => target.RequestType, SymbolEqualityComparer.Default)
-            .Select(static group => group.First())
             .ToArray();
 
         var attributedBehaviors = typeSymbols
-            .SelectMany(typeSymbol => CreateAttributedBehaviors(compilation, typeSymbol))
+            .SelectMany(typeSymbol => CreateAttributedBehaviors(compilation, typeSymbol, diagnostics))
             .ToArray();
 
         var attributedBehaviorKeys = new HashSet<string>(
@@ -35,20 +37,10 @@ internal static class PipelineBehaviorProvider
             typeSymbols.SelectMany(GetRequestsIgnoringGlobalBehaviors),
             StringComparer.Ordinal);
 
-        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        var globalBehaviors = GlobalPipelineBehaviorProvider.Collect(
-                compilation,
-                typeSymbols.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default),
-                diagnostics)
+        var globalBehaviors = GlobalPipelineBehaviorProvider.Collect(compilation, typeSymbols, registrations, diagnostics)
             .SelectMany(behavior => requests
-                .Select(request => (Request: request, Substitutions: FindApplicableSubstitutions(behavior.BehaviorType, request)))
-                .Where(static match => match.Substitutions is not null)
-                .Select(match => new PipelineBehaviorType(
-                    match.Request.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-                    GetBehaviorTypeName(behavior.BehaviorType),
-                    CloseBehaviorType(behavior.BehaviorType, match.Substitutions!).ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat),
-                    behavior.Order,
-                    match.Request.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat))))
+                .Select(request => CreateBehavior(compilation, behavior.BehaviorType, behavior.Order, request))
+                .OfType<PipelineBehaviorType>())
             .Where(behavior => !requestsIgnoringGlobalBehaviors.Contains(behavior.RequestType)
                 && !attributedBehaviorKeys.Contains($"{behavior.RequestType}|{behavior.BehaviorType}"));
 
@@ -64,24 +56,10 @@ internal static class PipelineBehaviorProvider
         return new(behaviors, diagnostics.ToImmutable());
     }
 
-    private static IEnumerable<INamedTypeSymbol> GetSourceTypes(Compilation compilation)
-    {
-        foreach (var syntaxTree in compilation.SyntaxTrees)
-        {
-            var semanticModel = compilation.GetSemanticModel(syntaxTree);
-            var typeDeclarations = syntaxTree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>();
-
-            foreach (var typeDeclaration in typeDeclarations)
-            {
-                if (semanticModel.GetDeclaredSymbol(typeDeclaration) is INamedTypeSymbol typeSymbol)
-                {
-                    yield return typeSymbol;
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<PipelineBehaviorType> CreateAttributedBehaviors(Compilation compilation, INamedTypeSymbol typeSymbol)
+    private static IEnumerable<PipelineBehaviorType> CreateAttributedBehaviors(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        ImmutableArray<Diagnostic>.Builder diagnostics)
     {
         var targets = RequestSymbolHelpers.GetHandlerPipelineTargets(typeSymbol).ToArray();
         if (targets.Length == 0)
@@ -99,42 +77,65 @@ internal static class PipelineBehaviorProvider
                 continue;
             }
 
-            var behaviorName = GetBehaviorTypeName(behaviorType);
             var order = GetBehaviorOrder(attribute);
-            var applied = false;
-            foreach (var target in targets)
+            var behaviorDefinition = behaviorType.IsUnboundGenericType ? behaviorType.OriginalDefinition : behaviorType;
+            var applied = targets
+                .Select(target => CreateBehavior(compilation, behaviorDefinition, order, target))
+                .OfType<PipelineBehaviorType>()
+                .ToArray();
+
+            if (applied.Length > 0)
             {
-                var closedType = GetAttributedBehaviorType(behaviorType, target);
-                var interfaceRequest = closedType is null ? null : GetCompatibleInterfaceRequest(compilation, closedType, target);
-                if (closedType is null || interfaceRequest is null)
-                {
-                    continue;
-                }
-
-                builder.Add(new(
-                    target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-                    behaviorName,
-                    closedType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat),
-                    order,
-                    interfaceRequest.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat)));
-                applied = true;
+                builder.AddRange(applied);
             }
-
-            if (!applied)
+            else if (behaviorType.IsUnboundGenericType || IsPipelineBehaviorType(behaviorType))
+            {
+                diagnostics.Add(Diagnostic.Create(
+                    GeneratorDiagnostics.IncompatibleHandlerBehavior,
+                    attribute.ApplicationSyntaxReference is { } syntax
+                        ? Location.Create(syntax.SyntaxTree, syntax.Span)
+                        : typeSymbol.Locations.FirstOrDefault(),
+                    behaviorDefinition.ToDisplayString(),
+                    typeSymbol.ToDisplayString()));
+            }
+            else
             {
                 // Preserve direct calls for behaviors that use the static method without implementing the interface.
-                var target = targets[0];
-                var closedType = GetAttributedBehaviorType(behaviorType, target) ?? behaviorType;
                 builder.Add(new(
-                    target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-                    behaviorName,
-                    closedType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat),
+                    targets[0].RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                    GetBehaviorTypeName(behaviorType),
+                    behaviorType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat),
                     order,
                     interfaceRequestType: null));
             }
         }
 
         return builder.ToImmutable();
+    }
+
+    /// <summary>
+    /// Creates the behavior for a request, or returns <see langword="null"/> if the behavior does not fit it.
+    /// </summary>
+    private static PipelineBehaviorType? CreateBehavior(Compilation compilation, INamedTypeSymbol behaviorType, int order, PipelineTarget target)
+    {
+        var isOpenGeneric = behaviorType.IsGenericType && behaviorType.IsDefinition;
+        var substitutions = isOpenGeneric ? FindApplicableSubstitutions(behaviorType, target) : null;
+        if (isOpenGeneric && substitutions is null)
+        {
+            return null;
+        }
+
+        var closedType = substitutions is null ? behaviorType : CloseBehaviorType(behaviorType, substitutions);
+        var interfaceRequest = GetCompatibleInterfaceRequest(compilation, closedType, target);
+
+        return interfaceRequest is null
+            ? null
+            : new(
+                target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                GetBehaviorTypeName(behaviorType),
+                closedType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat),
+                order,
+                interfaceRequest.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat));
     }
 
     private static ITypeSymbol? GetCompatibleInterfaceRequest(Compilation compilation, INamedTypeSymbol behaviorType, PipelineTarget target)
@@ -187,20 +188,43 @@ internal static class PipelineBehaviorProvider
             return null;
         }
 
-        var substitutions = new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-
-        if (!TryInfer(behaviorInterface.TypeArguments[0], request.RequestType, substitutions))
+        foreach (var requestType in GetInferenceCandidates(behaviorInterface.TypeArguments[0], request.RequestType))
         {
-            return null;
+            var substitutions = new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+
+            if (TryInfer(behaviorInterface.TypeArguments[0], requestType, substitutions)
+                && (!request.HasResponse
+                    || (request.ResponseType is not null && TryInfer(behaviorInterface.TypeArguments[1], request.ResponseType, substitutions)))
+                && GetOpenTypeParameters(behaviorType).All(substitutions.ContainsKey))
+            {
+                return substitutions;
+            }
         }
 
-        if (request.HasResponse
-            && (request.ResponseType is null || !TryInfer(behaviorInterface.TypeArguments[1], request.ResponseType, substitutions)))
+        return null;
+    }
+
+    /// <summary>
+    /// Gets the types to match against the behavior's request type. A behavior can also target a base type or interface of the request.
+    /// </summary>
+    private static IEnumerable<ITypeSymbol> GetInferenceCandidates(ITypeSymbol pattern, INamedTypeSymbol requestType)
+    {
+        yield return requestType;
+
+        if (pattern is ITypeParameterSymbol)
         {
-            return null;
+            yield break;
         }
 
-        return GetOpenTypeParameters(behaviorType).All(substitutions.ContainsKey) ? substitutions : null;
+        for (var baseType = requestType.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            yield return baseType;
+        }
+
+        foreach (var interfaceType in requestType.AllInterfaces)
+        {
+            yield return interfaceType;
+        }
     }
 
     private static bool TryInfer(ITypeSymbol pattern, ITypeSymbol candidate, Dictionary<ITypeSymbol, ITypeSymbol> substitutions)
@@ -352,18 +376,6 @@ internal static class PipelineBehaviorProvider
         => behaviorType.IsDefinition && behaviorType.IsGenericType
             ? behaviorType.Construct([.. behaviorType.TypeParameters.Select(typeParameter => substitutions[typeParameter])])
             : behaviorType;
-
-    private static INamedTypeSymbol? GetAttributedBehaviorType(INamedTypeSymbol behaviorType, PipelineTarget request)
-    {
-        if (!behaviorType.IsUnboundGenericType)
-        {
-            return behaviorType;
-        }
-
-        var definition = behaviorType.OriginalDefinition;
-        var substitutions = FindApplicableSubstitutions(definition, request);
-        return substitutions is null ? null : CloseBehaviorType(definition, substitutions);
-    }
 
     private static INamedTypeSymbol? GetBehaviorType(AttributeData attribute)
     {

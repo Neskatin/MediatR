@@ -97,7 +97,7 @@ The generator discovers concrete request types that implement `IRequest`, `IRequ
 
 Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
 
-The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, and error `SHMED003` if a request is inaccessible to generated dispatch.
+The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, error `SHMED003` if a request or its response type is inaccessible to generated dispatch, and error `SHMED004` if a `[PipelineBehavior]` does not fit any request of its handler.
 
 ```csharp
 using SecureHive.MediatR;
@@ -160,7 +160,7 @@ A behavior runs only where you apply it. Behaviors do not need DI registration f
 | All matching requests | `services.AddGlobalPipelineBehavior(typeof(LoggingRequestBehavior<>))`      |
 | One request           | `[PipelineBehavior(typeof(AuditGetUserBehavior))]` on the request's handler |
 
-A global behavior applies to every request that satisfies its type constraints. Requests with and without a response use different interfaces, so covering both takes two behaviors.
+A global behavior applies to every request that satisfies its type constraints. Requests with and without a response use different interfaces, so covering both takes two behaviors. A behavior can also target a shared base type or interface, e.g. `IPipelineBehavior<IRequest>`.
 
 On a handler that implements multiple handler interfaces, `[PipelineBehavior]` applies the behavior to each compatible request.
 

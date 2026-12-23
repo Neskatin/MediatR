@@ -117,7 +117,27 @@ internal static class RequestSymbolHelpers
         }
     }
 
-    public static bool IsFileLocal(INamedTypeSymbol typeSymbol)
+    /// <summary>
+    /// Determines whether generated code can access both the request and its response type.
+    /// </summary>
+    public static bool CanDispatch(INamedTypeSymbol requestType, Compilation compilation)
+        => IsAccessible(requestType, compilation)
+            && (GetRequestResponseTypeSymbol(requestType) is not { } responseType || IsAccessible(responseType, compilation));
+
+    private static bool IsAccessible(ITypeSymbol typeSymbol, Compilation compilation)
+    {
+        return typeSymbol switch
+        {
+            IArrayTypeSymbol arrayType => IsAccessible(arrayType.ElementType, compilation),
+            INamedTypeSymbol namedType => !IsFileLocal(namedType)
+                && compilation.IsSymbolAccessibleWithin(namedType.OriginalDefinition, compilation.Assembly)
+                && (namedType.ContainingType is not { } containingType || IsAccessible(containingType, compilation))
+                && namedType.TypeArguments.All(typeArgument => IsAccessible(typeArgument, compilation)),
+            _ => true
+        };
+    }
+
+    private static bool IsFileLocal(INamedTypeSymbol typeSymbol)
         => typeSymbol.IsFileLocal
             || (typeSymbol.ContainingType is { } containingType && IsFileLocal(containingType));
 

@@ -1,20 +1,16 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SecureHive.MediatR.SourceGenerators;
 
 internal static class HandlerDiagnosticsProvider
 {
     public static IncrementalValueProvider<ImmutableArray<Diagnostic>> Collect(IncrementalGeneratorInitializationContext context)
-        => context.CompilationProvider.Select(static (compilation, _) => Collect(compilation));
+        => context.CompilationProvider.Select(static (compilation, cancellationToken) => Collect(compilation, cancellationToken));
 
-    private static ImmutableArray<Diagnostic> Collect(Compilation compilation)
+    private static ImmutableArray<Diagnostic> Collect(Compilation compilation, CancellationToken cancellationToken)
     {
-        var handlers = GetSourceTypes(compilation)
-            .Where(static typeSymbol => typeSymbol is { IsAbstract: false, TypeKind: TypeKind.Class or TypeKind.Struct })
-            .GroupBy(static typeSymbol => typeSymbol, SymbolEqualityComparer.Default)
-            .Select(static group => group.First())
+        var handlers = SourceTypeProvider.GetConcreteTypes(compilation, cancellationToken)
             .SelectMany(static typeSymbol => RequestSymbolHelpers.GetRequestHandlerInterfaces(typeSymbol)
                 .Select(handlerInterface => new HandlerRegistration(typeSymbol, handlerInterface)))
             .ToArray();
@@ -38,23 +34,6 @@ internal static class HandlerDiagnosticsProvider
                     handlerTypes);
             })
             .ToImmutableArray();
-    }
-
-    private static IEnumerable<INamedTypeSymbol> GetSourceTypes(Compilation compilation)
-    {
-        foreach (var syntaxTree in compilation.SyntaxTrees)
-        {
-            var semanticModel = compilation.GetSemanticModel(syntaxTree);
-            var typeDeclarations = syntaxTree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>();
-
-            foreach (var typeDeclaration in typeDeclarations)
-            {
-                if (semanticModel.GetDeclaredSymbol(typeDeclaration) is INamedTypeSymbol typeSymbol)
-                {
-                    yield return typeSymbol;
-                }
-            }
-        }
     }
 
     private static string GetHandlerKey(INamedTypeSymbol handlerInterface)

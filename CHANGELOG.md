@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - `[IgnoreGlobalPipelineBehavior]` to exclude a handler's request from all global pipeline behaviors.
 - Compiler diagnostic `SHMED001` for multiple handlers targeting the same request.
 - Compiler diagnostic `SHMED002` for global pipeline behaviors that cannot be applied.
+- Compiler diagnostic `SHMED003` for requests whose type or response type is inaccessible to generated code.
+- Compiler diagnostic `SHMED004` for `[PipelineBehavior]` behaviors that do not fit any request of the handler.
 - A runnable console sample with command, query, and pipeline behavior examples.
 
 ### Changed

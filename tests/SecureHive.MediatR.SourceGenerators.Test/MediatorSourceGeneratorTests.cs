@@ -103,6 +103,7 @@ public sealed class MediatorSourceGeneratorTests
     [InlineData("public class Outer { private sealed record Hidden : ICommand; }")]
     [InlineData("file sealed record Hidden : ICommand;")]
     [InlineData("file class Outer { public sealed record Hidden : ICommand; }")]
+    [InlineData("public class Outer { private class Response; public sealed record Hidden : IQuery<Response[]>; }")]
     public void Generate_InaccessibleRequest_ReportsDiagnosticAndSkipsDispatch(string declaration)
     {
         // Arrange
@@ -206,6 +207,128 @@ public sealed class MediatorSourceGeneratorTests
         Assert.Contains("next = () => InvokeBehavior<global::Sample.ResultBehavior<global::Sample.Read, global::Sample.IResult", generated);
         Assert.Empty(result.Diagnostics);
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("[GlobalPipelineBehavior]", "")]
+    [InlineData("", "[PipelineBehavior(typeof(CommandBehavior))] [PipelineBehavior(typeof(QueryBehavior<>))]")]
+    public void Generate_BehaviorForRequestInterface_AppliesToImplementingRequests(string behaviorAttribute, string handlerAttributes)
+    {
+        // Arrange
+        var source = $$"""
+            using SecureHive.MediatR;
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            public readonly record struct Write : ICommand;
+            public sealed record Read : IQuery<int>;
+
+            {{handlerAttributes}}
+            public sealed class Handler : ICommandHandler<Write>, IQueryHandler<Read, int>
+            {
+                public ValueTask HandleAsync(Write request, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+                public ValueTask<int> HandleAsync(Read request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
+            }
+
+            {{behaviorAttribute}}
+            public sealed class CommandBehavior : IPipelineBehavior<IRequest>
+            {
+                public static ValueTask HandleAsync(IServiceProvider services, IRequest request, RequestHandlerDelegate next, CancellationToken cancellationToken) => next();
+            }
+
+            {{behaviorAttribute}}
+            public sealed class QueryBehavior<TResponse> : IPipelineBehavior<IRequest<TResponse>, TResponse>
+            {
+                public static ValueTask<TResponse> HandleAsync(IServiceProvider services, IRequest<TResponse> request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains("InvokeBehavior<global::Sample.CommandBehavior, global::SecureHive.MediatR.IRequest>(", generated);
+        Assert.Contains("InvokeBehavior<global::Sample.QueryBehavior<global::System.Int32>, global::SecureHive.MediatR.IRequest<global::System.Int32>, global::System.Int32>(", generated);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("CommandBehavior<>")]
+    [InlineData("CommandBehavior<Other>")]
+    [InlineData("Unrelated<>")]
+    public void Generate_IncompatibleHandlerBehavior_ReportsError(string behaviorType)
+    {
+        // Arrange
+        var source = $$"""
+            using SecureHive.MediatR;
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            public sealed record Other : ICommand;
+            public sealed record Read : IQuery<int>;
+
+            [PipelineBehavior(typeof({{behaviorType}}))]
+            public sealed class ReadHandler : IQueryHandler<Read, int>
+            {
+                public ValueTask<int> HandleAsync(Read request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
+            }
+
+            public sealed class CommandBehavior<TRequest> : IPipelineBehavior<TRequest> where TRequest : IRequest
+            {
+                public static ValueTask HandleAsync(IServiceProvider services, TRequest request, RequestHandlerDelegate next, CancellationToken cancellationToken) => next();
+            }
+
+            public sealed class Unrelated<T>;
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("SHMED004", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.StartsWith("PipelineBehavior(", source[diagnostic.Location.SourceSpan.Start..], StringComparison.Ordinal);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(item => item.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("public sealed class Unrelated { public int Value => 2; }", true)]
+    [InlineData("public sealed record Added : SecureHive.MediatR.ICommand;", false)]
+    public void Generate_CompilationEdited_RegeneratesOnlyForRelevantChanges(string editedSource, bool expectedCached)
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var source = CreateGlobalBehaviorSource("services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>));");
+        var unrelatedTree = CSharpSyntaxTree.ParseText("public sealed class Unrelated { public int Value => 1; }", cancellationToken: cancellationToken);
+        var compilation = CSharpCompilation.Create(
+            assemblyName: "GeneratorTests",
+            syntaxTrees: [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken), unrelatedTree],
+            references: GetReferences(),
+            options: new(OutputKind.DynamicallyLinkedLibrary));
+        var driver = CSharpGeneratorDriver.Create(
+                [new MediatorSourceGenerator().AsSourceGenerator()],
+                driverOptions: new(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+            .RunGenerators(compilation, cancellationToken);
+        var editedCompilation = compilation.ReplaceSyntaxTree(
+            unrelatedTree,
+            CSharpSyntaxTree.ParseText(editedSource, cancellationToken: cancellationToken));
+
+        // Act
+        var result = driver.RunGenerators(editedCompilation, cancellationToken).GetRunResult().Results.Single();
+
+        // Assert
+        var outputs = result.TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).ToArray();
+        Assert.NotEmpty(outputs);
+        Assert.Equal(expectedCached, outputs.All(output => output.Reason == IncrementalStepRunReason.Cached));
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 namespace SecureHive.MediatR.SourceGenerators;
 
-internal sealed class PipelineBehaviorType
+internal sealed record PipelineBehaviorType
 {
     public PipelineBehaviorType(string requestType, string behaviorType, string closedBehaviorType, int order, string? interfaceRequestType)
     {

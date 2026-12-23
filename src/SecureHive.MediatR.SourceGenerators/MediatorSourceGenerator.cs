@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace SecureHive.MediatR.SourceGenerators;
@@ -9,36 +10,44 @@ public sealed class MediatorSourceGenerator : IIncrementalGenerator
     {
         var requests = RequestProvider.Collect(context);
         var pipelineBehaviors = PipelineBehaviorProvider.Collect(context);
-        var handlerDiagnostics = HandlerDiagnosticsProvider.Collect(context);
 
-        context.RegisterSourceOutput(handlerDiagnostics, static (sourceContext, diagnostics) =>
+        RegisterDiagnostics(context, HandlerDiagnosticsProvider.Collect(context));
+        RegisterDiagnostics(context, requests.Select(static (result, _) => result.Diagnostics));
+        RegisterDiagnostics(context, pipelineBehaviors.Select(static (result, _) => result.Diagnostics));
+
+        // Diagnostics carry source locations, so they stay out of the models that decide whether to regenerate the source.
+        var requestTypes = requests
+            .Select(static (result, _) => result.Requests)
+            .WithComparer(ImmutableArrayComparer<RequestType>.Instance);
+        var behaviorTypes = pipelineBehaviors
+            .Select(static (result, _) => result.Behaviors)
+            .WithComparer(ImmutableArrayComparer<PipelineBehaviorType>.Instance);
+
+        context.RegisterSourceOutput(requestTypes.Combine(behaviorTypes), static (sourceContext, collected) =>
         {
-            foreach (var diagnostic in diagnostics)
-            {
-                sourceContext.ReportDiagnostic(diagnostic);
-            }
-        });
-
-        context.RegisterSourceOutput(requests.Combine(pipelineBehaviors), static (sourceContext, collected) =>
-        {
-            foreach (var diagnostic in collected.Left.Diagnostics)
-            {
-                sourceContext.ReportDiagnostic(diagnostic);
-            }
-
-            foreach (var diagnostic in collected.Right.Diagnostics)
-            {
-                sourceContext.ReportDiagnostic(diagnostic);
-            }
-
-            if (collected.Left.Requests.Length == 0)
+            if (collected.Left.Length == 0)
             {
                 return;
             }
 
             sourceContext.AddSource(
                 "SecureHive.MediatR.GeneratedSendAsync.g.cs",
-                MediatorExtensionSourceWriter.Generate(collected.Left.Requests, collected.Right.Behaviors));
+                MediatorExtensionSourceWriter.Generate(collected.Left, collected.Right));
         });
+    }
+
+    private static void RegisterDiagnostics(
+        IncrementalGeneratorInitializationContext context,
+        IncrementalValueProvider<ImmutableArray<Diagnostic>> diagnostics)
+    {
+        context.RegisterSourceOutput(
+            diagnostics.WithComparer(ImmutableArrayComparer<Diagnostic>.Instance),
+            static (sourceContext, collected) =>
+            {
+                foreach (var diagnostic in collected)
+                {
+                    sourceContext.ReportDiagnostic(diagnostic);
+                }
+            });
     }
 }

@@ -23,7 +23,15 @@ internal static class GeneratorDiagnostics
     public static readonly DiagnosticDescriptor InaccessibleRequest = new(
         id: "SHMED003",
         title: "Request is inaccessible to generated dispatch",
-        messageFormat: "Request type '{0}' cannot be accessed by generated dispatch. Make the request and its containing types accessible from the assembly.",
+        messageFormat: "Request type '{0}' cannot be accessed by generated dispatch. Make the request, its response, and their containing types accessible from the assembly.",
+        category: "SecureHive.MediatR",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor IncompatibleHandlerBehavior = new(
+        id: "SHMED004",
+        title: "Pipeline behavior does not fit the handler",
+        messageFormat: "Pipeline behavior '{0}' does not fit any request handled by '{1}'",
         category: "SecureHive.MediatR",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

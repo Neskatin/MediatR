@@ -10,7 +10,7 @@ internal static class RequestProvider
         IncrementalGeneratorInitializationContext context)
     {
         return context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => node is TypeDeclarationSyntax and not InterfaceDeclarationSyntax,
+                static (node, _) => node is TypeDeclarationSyntax { BaseList: not null } and not InterfaceDeclarationSyntax,
                 static (syntaxContext, _) => Create(syntaxContext))
             .Where(static result => result.Request is not null || result.Diagnostic is not null)
             .Collect()
@@ -43,7 +43,7 @@ internal static class RequestProvider
 
         var fullTypeName = typeSymbol.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
         var compilation = context.SemanticModel.Compilation;
-        if (RequestSymbolHelpers.IsFileLocal(typeSymbol) || !compilation.IsSymbolAccessibleWithin(typeSymbol, compilation.Assembly))
+        if (!RequestSymbolHelpers.CanDispatch(typeSymbol, compilation))
         {
             return (null, Diagnostic.Create(GeneratorDiagnostics.InaccessibleRequest, typeSymbol.Locations.FirstOrDefault(), fullTypeName));
         }

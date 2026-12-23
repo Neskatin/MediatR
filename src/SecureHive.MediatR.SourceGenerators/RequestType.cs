@@ -1,6 +1,6 @@
 namespace SecureHive.MediatR.SourceGenerators;
 
-internal sealed class RequestType
+internal sealed record RequestType
 {
     public RequestType(
         string typeParameters,
