@@ -1,5 +1,5 @@
 # =============================================================================
-# Makefile for Blueprint.Dotnet
+# Makefile for SecureHive.MediatR
 #
 # Shortcuts for the common development commands. Run `make` or `make help`
 # to list all targets.

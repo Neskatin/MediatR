@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SecureHive.MediatR\SecureHive.MediatR.csproj"/>
+    <ProjectReference Include="..\..\src\SecureHive.MediatR.SourceGenerators\SecureHive.MediatR.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection"/>
+    <PackageReference Include="xunit.v3.assert"/>
+  </ItemGroup>
+
+</Project>

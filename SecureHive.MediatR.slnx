@@ -29,10 +29,19 @@
     <File Path=".github\workflows\nightly.yml" />
     <File Path=".github\workflows\pr.yml" />
   </Folder>
+  <Folder Name="/samples/">
+    <File Path="samples\Directory.Build.props" />
+    <Project Path="samples/SecureHive.MediatR.Sample/SecureHive.MediatR.Sample.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <File Path="src\Directory.Build.props" />
+    <Project Path="src/SecureHive.MediatR.Abstractions/SecureHive.MediatR.Abstractions.csproj" />
+    <Project Path="src/SecureHive.MediatR.SourceGenerators/SecureHive.MediatR.SourceGenerators.csproj" />
+    <Project Path="src/SecureHive.MediatR/SecureHive.MediatR.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests\Directory.Build.props" />
+    <Project Path="tests/SecureHive.MediatR.SourceGenerators.Test/SecureHive.MediatR.SourceGenerators.Test.csproj" />
+    <Project Path="tests/SecureHive.MediatR.Test/SecureHive.MediatR.Test.csproj" />
   </Folder>
 </Solution>

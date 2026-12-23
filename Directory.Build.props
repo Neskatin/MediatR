@@ -4,7 +4,7 @@
     <Version>1.0.0</Version>
     <Authors>Alexander Wissmann</Authors>
     <Company>Secure Hive Solutions</Company>
-    <RepositoryUrl>https://github.com/Neskatin/Blueprint.Dotnet</RepositoryUrl>
+    <RepositoryUrl>https://github.com/Neskatin/MediatR</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <DebugType>portable</DebugType>
     <PackageReadmeFile>README.md</PackageReadmeFile>

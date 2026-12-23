@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>SecureHive.MediatR</PackageId>
+    <Description>A lightweight mediator and CQS library with source-generator support.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SecureHive.MediatR.Abstractions\SecureHive.MediatR.Abstractions.csproj"/>
+  </ItemGroup>
+
+</Project>

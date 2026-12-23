@@ -2,7 +2,7 @@
 # Workflow: pr.yml
 #
 # Purpose:
-#   Pull request validation for Blueprint.Dotnet.
+#   Pull request validation for SecureHive.MediatR.
 #
 # Supports:
 #   - GitHub-hosted runners
@@ -43,7 +43,6 @@ jobs:
   # ============================================================
   version:
     name: "PR: Version"
-    if: github.repository != 'Neskatin/Blueprint.Dotnet' # blueprint-guard
     uses: Neskatin/Workflows/.github/workflows/build-version.yml@v1.0.1
     with:
       rootDirectory: .

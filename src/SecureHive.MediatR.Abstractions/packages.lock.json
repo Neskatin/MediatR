@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "SecureHive.ErrorOr": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "juO9VblNNhUF2eSL/VC/+WGVlMrPPIZxJP3DX7ZH/SXyByb+ZOHBMTBPwKN4SgdScBrrqzGTqjqJFPg8EgcujA=="
+      }
+    }
+  }
+}
