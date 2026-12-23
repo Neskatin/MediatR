@@ -265,7 +265,9 @@ internal static class PipelineBehaviorProvider
     {
         if (constraintType.TypeKind == TypeKind.Interface)
         {
-            return candidate.AllInterfaces.Any(candidateInterface => TypeMatchesConstraint(candidateInterface, constraintType, substitutions));
+            // AllInterfaces does not include the candidate, which can be the constraint interface itself.
+            return TypeMatchesConstraint(candidate, constraintType, substitutions)
+                || candidate.AllInterfaces.Any(candidateInterface => TypeMatchesConstraint(candidateInterface, constraintType, substitutions));
         }
 
         for (var current = candidate; current is not null; current = current.BaseType)

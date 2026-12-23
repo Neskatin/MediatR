@@ -56,7 +56,7 @@ internal static class RequestProvider
         return (new(
             parameterList,
             RequestSymbolHelpers.GetConstraints(typeParameters),
-            RequestSymbolHelpers.IsPublic(typeSymbol) ? "public" : "internal",
+            RequestSymbolHelpers.CanDispatchPublicly(typeSymbol) ? "public" : "internal",
             fullTypeName,
             responseType), null);
     }

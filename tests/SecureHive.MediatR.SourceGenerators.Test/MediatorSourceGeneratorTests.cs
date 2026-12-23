@@ -127,6 +127,87 @@ public sealed class MediatorSourceGeneratorTests
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(item => item.Severity == DiagnosticSeverity.Error));
     }
 
+    [Theory]
+    [InlineData("Hidden", "internal")]
+    [InlineData("System.Collections.Generic.List<Hidden>", "internal")]
+    [InlineData("Hidden[]", "internal")]
+    [InlineData("Container.Nested", "internal")]
+    [InlineData("(int, Hidden)", "internal")]
+    [InlineData("System.Collections.Generic.List<int[]>", "public")]
+    public void Generate_PublicRequest_UsesResponseAccessibility(string responseType, string expectedAccessibility)
+    {
+        // Arrange
+        var source = $$"""
+            using SecureHive.MediatR;
+
+            namespace Sample;
+
+            internal sealed class Hidden;
+
+            internal static class Container
+            {
+                public sealed class Nested;
+            }
+
+            public sealed record Read : IQuery<{{responseType}}>;
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains($"    {expectedAccessibility} static global::System.Threading.Tasks.ValueTask<", generated);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("", "[GlobalPipelineBehavior]", "IResult")]
+    [InlineData("[PipelineBehavior(typeof(ResultBehavior<,>))]", "", "IResult")]
+    [InlineData("", "[GlobalPipelineBehavior]", "IResult<int>")]
+    [InlineData("[PipelineBehavior(typeof(ResultBehavior<,>))]", "", "IResult<int>")]
+    public void Generate_ResponseIsConstraintInterface_AppliesBehavior(string handlerAttribute, string behaviorAttribute, string responseType)
+    {
+        // Arrange
+        var source = $$"""
+            using SecureHive.MediatR;
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            public interface IResult;
+            public interface IResult<T>;
+
+            public sealed record Read : IQuery<{{responseType}}>;
+
+            {{handlerAttribute}}
+            public sealed class ReadHandler : IQueryHandler<Read, {{responseType}}>
+            {
+                public ValueTask<{{responseType}}> HandleAsync(Read request, CancellationToken cancellationToken) => throw new NotSupportedException();
+            }
+
+            {{behaviorAttribute}}
+            public sealed class ResultBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+                where TRequest : IRequest<TResponse>
+                where TResponse : {{responseType}}
+            {
+                public static ValueTask<TResponse> HandleAsync(IServiceProvider serviceProvider, TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains("next = () => InvokeBehavior<global::Sample.ResultBehavior<global::Sample.Read, global::Sample.IResult", generated);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
     [Fact]
     public void Generate_RequestWithHandler_CompilesWithMediatorContracts()
     {

@@ -121,9 +121,25 @@ internal static class RequestSymbolHelpers
         => typeSymbol.IsFileLocal
             || (typeSymbol.ContainingType is { } containingType && IsFileLocal(containingType));
 
-    public static bool IsPublic(INamedTypeSymbol typeSymbol)
-        => typeSymbol.DeclaredAccessibility == Accessibility.Public
-            && (typeSymbol.ContainingType is not { } containingType || IsPublic(containingType));
+    /// <summary>
+    /// Determines whether a public dispatch method can expose both the request and its response type.
+    /// </summary>
+    public static bool CanDispatchPublicly(INamedTypeSymbol requestType)
+        => IsPublic(requestType)
+            && (GetRequestResponseTypeSymbol(requestType) is not { } responseType || IsPublic(responseType));
+
+    private static bool IsPublic(ITypeSymbol typeSymbol)
+    {
+        return typeSymbol switch
+        {
+            IArrayTypeSymbol arrayType => IsPublic(arrayType.ElementType),
+            INamedTypeSymbol namedType => namedType.DeclaredAccessibility == Accessibility.Public
+                && (namedType.ContainingType is not { } containingType || IsPublic(containingType))
+                && namedType.TypeArguments.All(IsPublic),
+            // Type parameters and dynamic have no accessibility of their own.
+            _ => true
+        };
+    }
 
     public static IEnumerable<INamedTypeSymbol> GetRequestHandlerInterfaces(INamedTypeSymbol typeSymbol)
         => typeSymbol.AllInterfaces.Where(IsRequestHandlerInterface);
