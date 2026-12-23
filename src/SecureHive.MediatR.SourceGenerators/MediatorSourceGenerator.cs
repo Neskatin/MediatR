@@ -21,6 +21,11 @@ public sealed class MediatorSourceGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(requests.Combine(pipelineBehaviors), static (sourceContext, collected) =>
         {
+            foreach (var diagnostic in collected.Right.Diagnostics)
+            {
+                sourceContext.ReportDiagnostic(diagnostic);
+            }
+
             if (collected.Left.Length == 0)
             {
                 return;
@@ -28,7 +33,7 @@ public sealed class MediatorSourceGenerator : IIncrementalGenerator
 
             sourceContext.AddSource(
                 "SecureHive.MediatR.GeneratedSendAsync.g.cs",
-                MediatorExtensionSourceWriter.Generate(collected.Left, collected.Right));
+                MediatorExtensionSourceWriter.Generate(collected.Left, collected.Right.Behaviors));
         });
     }
 }

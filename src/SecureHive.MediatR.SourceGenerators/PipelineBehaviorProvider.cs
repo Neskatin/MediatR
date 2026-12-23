@@ -6,10 +6,10 @@ namespace SecureHive.MediatR.SourceGenerators;
 
 internal static class PipelineBehaviorProvider
 {
-    public static IncrementalValueProvider<ImmutableArray<PipelineBehaviorType>> Collect(IncrementalGeneratorInitializationContext context)
+    public static IncrementalValueProvider<PipelineBehaviorCollection> Collect(IncrementalGeneratorInitializationContext context)
         => context.CompilationProvider.Select(static (compilation, _) => Collect(compilation));
 
-    private static ImmutableArray<PipelineBehaviorType> Collect(Compilation compilation)
+    private static PipelineBehaviorCollection Collect(Compilation compilation)
     {
         var typeSymbols = GetSourceTypes(compilation)
             .Where(static typeSymbol => typeSymbol is { IsAbstract: false, TypeKind: TypeKind.Class or TypeKind.Struct })
@@ -31,26 +31,31 @@ internal static class PipelineBehaviorProvider
             attributedBehaviors.Select(static behavior => $"{behavior.RequestType}|{behavior.BehaviorType}"),
             StringComparer.Ordinal);
 
-        var discoveredBehaviors = typeSymbols
-            .Where(static typeSymbol => IsAccessibleFromGeneratedCode(typeSymbol) && IsPipelineBehaviorType(typeSymbol))
-            .SelectMany(behaviorType => requests
-                .Select(request => (Request: request, Substitutions: FindApplicableSubstitutions(behaviorType, request)))
+        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+        var globalBehaviors = GlobalPipelineBehaviorProvider.Collect(
+                compilation,
+                typeSymbols.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default),
+                diagnostics)
+            .SelectMany(behavior => requests
+                .Select(request => (Request: request, Substitutions: FindApplicableSubstitutions(behavior.BehaviorType, request)))
                 .Where(static match => match.Substitutions is not null)
                 .Select(match => new PipelineBehaviorType(
                     match.Request.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-                    GetBehaviorTypeName(behaviorType),
-                    GetClosedBehaviorTypeName(behaviorType, match.Substitutions!),
-                    order: 0)))
+                    GetBehaviorTypeName(behavior.BehaviorType),
+                    GetClosedBehaviorTypeName(behavior.BehaviorType, match.Substitutions!),
+                    behavior.Order)))
             .Where(behavior => !attributedBehaviorKeys.Contains($"{behavior.RequestType}|{behavior.BehaviorType}"));
 
-        return attributedBehaviors
-            .Concat(discoveredBehaviors)
+        var behaviors = attributedBehaviors
+            .Concat(globalBehaviors)
             .GroupBy(static behavior => $"{behavior.RequestType}|{behavior.BehaviorType}|{behavior.Order}", StringComparer.Ordinal)
             .Select(static group => group.First())
             .OrderBy(static behavior => behavior.RequestType, StringComparer.Ordinal)
             .ThenBy(static behavior => behavior.Order)
             .ThenBy(static behavior => behavior.BehaviorType, StringComparer.Ordinal)
             .ToImmutableArray();
+
+        return new(behaviors, diagnostics.ToImmutable());
     }
 
     private static IEnumerable<INamedTypeSymbol> GetSourceTypes(Compilation compilation)
@@ -93,7 +98,7 @@ internal static class PipelineBehaviorProvider
             {
                 builder.Add(new(
                     target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-                    behaviorType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                    GetBehaviorTypeName(behaviorType),
                     GetAttributedBehaviorTypeName(behaviorType, target),
                     GetBehaviorOrder(attribute)));
             }
@@ -102,21 +107,8 @@ internal static class PipelineBehaviorProvider
         return builder.ToImmutable();
     }
 
-    private static bool IsPipelineBehaviorType(INamedTypeSymbol typeSymbol)
+    public static bool IsPipelineBehaviorType(INamedTypeSymbol typeSymbol)
         => typeSymbol.AllInterfaces.Any(IsPipelineBehaviorInterface);
-
-    private static bool IsAccessibleFromGeneratedCode(INamedTypeSymbol typeSymbol)
-    {
-        for (var current = typeSymbol; current is not null; current = current.ContainingType)
-        {
-            if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     private static IReadOnlyDictionary<ITypeSymbol, ITypeSymbol>? FindApplicableSubstitutions(INamedTypeSymbol behaviorType, PipelineTarget request)
     {
@@ -124,7 +116,7 @@ internal static class PipelineBehaviorProvider
             .Where(IsPipelineBehaviorInterface)
             .Select(behaviorInterface => InferSubstitutions(behaviorType, behaviorInterface, request))
             .FirstOrDefault(substitutions => substitutions is not null
-                && behaviorType.TypeParameters.All(typeParameter =>
+                && GetOpenTypeParameters(behaviorType).All(typeParameter =>
                     TypeParameterConstraintsMatch(typeParameter, substitutions[typeParameter], substitutions)));
     }
 
@@ -154,7 +146,7 @@ internal static class PipelineBehaviorProvider
             return null;
         }
 
-        return behaviorType.TypeParameters.All(substitutions.ContainsKey) ? substitutions : null;
+        return GetOpenTypeParameters(behaviorType).All(substitutions.ContainsKey) ? substitutions : null;
     }
 
     private static bool TryInfer(ITypeSymbol pattern, ITypeSymbol candidate, Dictionary<ITypeSymbol, ITypeSymbol> substitutions)
@@ -287,16 +279,22 @@ internal static class PipelineBehaviorProvider
             && constructedFrom.MetadataName is "IPipelineBehavior`1" or "IPipelineBehavior`2";
     }
 
+    /// <summary>
+    /// Gets the type parameters that still need arguments; an already closed generic behavior has none.
+    /// </summary>
+    private static ImmutableArray<ITypeParameterSymbol> GetOpenTypeParameters(INamedTypeSymbol behaviorType)
+        => behaviorType.IsDefinition ? behaviorType.TypeParameters : [];
+
     private static string GetBehaviorTypeName(INamedTypeSymbol behaviorType)
     {
         return behaviorType.IsGenericType
-            ? behaviorType.ConstructUnboundGenericType().ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat)
+            ? behaviorType.OriginalDefinition.ConstructUnboundGenericType().ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat)
             : behaviorType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
     }
 
     private static string GetClosedBehaviorTypeName(INamedTypeSymbol behaviorType, IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
     {
-        var closedType = behaviorType.IsGenericType
+        var closedType = behaviorType.IsDefinition && behaviorType.IsGenericType
             ? behaviorType.Construct([.. behaviorType.TypeParameters.Select(typeParameter => substitutions[typeParameter])])
             : behaviorType;
 
@@ -323,17 +321,17 @@ internal static class PipelineBehaviorProvider
         return behaviorType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat);
     }
 
-    private static ITypeSymbol? GetBehaviorType(AttributeData attribute)
+    private static INamedTypeSymbol? GetBehaviorType(AttributeData attribute)
     {
         if (attribute.ConstructorArguments.Length == 0)
         {
             return null;
         }
 
-        return attribute.ConstructorArguments[0].Value as ITypeSymbol;
+        return attribute.ConstructorArguments[0].Value as INamedTypeSymbol;
     }
 
-    private static int GetBehaviorOrder(AttributeData attribute)
+    public static int GetBehaviorOrder(AttributeData attribute)
     {
         foreach (var argument in attribute.NamedArguments)
         {

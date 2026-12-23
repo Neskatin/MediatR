@@ -15,12 +15,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Explicit request, command, and query contracts with `ValueTask<TResponse>` or `ValueTask` results and cancellation support.
 - Microsoft dependency injection registration with `AddSecureHiveMediator()`.
 - Strongly typed, source-generated `SendAsync` methods for concrete requests.
-- Static pipeline behaviors, including constrained generic behaviors and handler-specific ordering with `[PipelineBehavior]`.
+- Static pipeline behaviors, applied per handler with `[PipelineBehavior]` or to all matching requests with `[GlobalPipelineBehavior]` or `AddGlobalPipelineBehavior()`.
 - Compiler diagnostic `SHMED001` for multiple handlers targeting the same request.
+- Compiler diagnostic `SHMED002` for global pipeline behaviors that cannot be applied.
 - A runnable console sample with command, query, and pipeline behavior examples.
 
 ### Changed
 
 - `SecureHive.MediatR` and `SecureHive.MediatR.Abstractions` target .NET 11 instead of .NET 10.
 - **Breaking:** Handlers, pipeline behaviors, and `SendAsync` return the response type declared by the request instead of wrapping it in `ErrorOr<TResponse>`. Requests without a response return `ValueTask`. To keep the previous results, declare them explicitly, e.g. `IQuery<ErrorOr<User>>`.
+- **Breaking:** Pipeline behaviors are no longer applied automatically. Mark them with `[GlobalPipelineBehavior]`, register them with `AddGlobalPipelineBehavior()`, or add them to a handler with `[PipelineBehavior]`.
 - Generic pipeline behaviors can target a wrapped response type, e.g. `IPipelineBehavior<TRequest, Result<TValue>>`.

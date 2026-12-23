@@ -1,5 +1,6 @@
 namespace SecureHive.MediatR.Sample.Behaviors;
 
+[GlobalPipelineBehavior]
 public sealed class ConsoleCommandWithResponseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : ICommand<TResponse>
 {

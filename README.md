@@ -97,7 +97,7 @@ The generator discovers concrete request types that implement `IRequest`, `IRequ
 
 Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
 
-The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request.
+The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, and error `SHMED002` if a global pipeline behavior cannot be applied.
 
 ```csharp
 using SecureHive.MediatR;
@@ -121,9 +121,10 @@ public sealed record FindUser(Guid Id) : IQuery<UserDetails?>;         // nullab
 public sealed record LoadUser(Guid Id) : IQuery<Result<UserDetails>>;  // your own or a third-party result type
 ```
 
-A generic behavior can target a result type and, for example, return a failure without calling the handler. It runs only for requests whose response is that type:
+A generic behavior can target a result type and, for example, return a failure without calling the handler. Once applied, it runs only for requests whose response is that type:
 
 ```csharp
+[GlobalPipelineBehavior]
 public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Result<TValue>>
     where TRequest : IRequest<Result<TValue>>
 ```
@@ -133,9 +134,7 @@ public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRe
 Pipeline behaviors are stateless types with static `HandleAsync` methods. Use the provided `IServiceProvider` parameter to resolve any dependencies needed by the behavior.
 
 ```csharp
-services.AddSecureHiveMediator();
-services.AddTransient<IRequestHandler<CreateUser, Guid>, CreateUserHandler>();
-
+[GlobalPipelineBehavior]
 public sealed class LoggingRequestBehavior<TRequest> : IPipelineBehavior<TRequest>
     where TRequest : IRequest
 {
@@ -153,9 +152,23 @@ public sealed class LoggingRequestBehavior<TRequest> : IPipelineBehavior<TReques
 }
 ```
 
-Concrete pipeline behavior types in the compilation are discovered by the source generator and emitted as static pipeline calls. Request-specific behaviors and behavior ordering can also be selected with attributes on handlers.
+A behavior runs only where you apply it. Behaviors do not need DI registration for themselves; register their dependencies in the service collection.
 
-Discovered behaviors have order `0`. Lower `Order` values run first on entry and last on exit; ties are ordered by the fully qualified behavior type name. A handler attribute overrides the discovered order for that behavior and request. Behaviors do not need DI registration; register their dependencies in the service collection.
+| Scope                 | How                                                                         |
+|-----------------------|-----------------------------------------------------------------------------|
+| All matching requests | `[GlobalPipelineBehavior]` on the behavior                                  |
+| All matching requests | `services.AddGlobalPipelineBehavior(typeof(LoggingRequestBehavior<>))`      |
+| One request           | `[PipelineBehavior(typeof(AuditGetUserBehavior))]` on the request's handler |
+
+A global behavior applies to every request that satisfies its type constraints. Requests with and without a response use different interfaces, so covering both takes two behaviors.
+
+Use `AddGlobalPipelineBehavior` for behaviors from another project or package; the attribute is only read from source in the current project. The generator evaluates the call at compile time:
+
+- The behavior must be a `typeof` expression and the order a constant; otherwise error `SHMED002` is reported.
+- The call must be in the project that defines the requests.
+- Wrapping the call in a runtime condition has no effect; the behavior is always applied.
+
+All three accept an order, which defaults to `0`. Lower values run first on entry and last on exit; ties are ordered by the fully qualified behavior type name. A behavior applied in several ways runs once, using the order from the handler attribute, then the registration, then the global attribute.
 
 ```csharp
 public sealed record GetUser(Guid Id) : IQuery<UserDetails>;

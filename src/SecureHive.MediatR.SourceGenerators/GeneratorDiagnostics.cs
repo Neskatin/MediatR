@@ -11,4 +11,12 @@ internal static class GeneratorDiagnostics
         category: "SecureHive.MediatR",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidGlobalBehavior = new(
+        id: "SHMED002",
+        title: "Global pipeline behavior cannot be applied",
+        messageFormat: "Global pipeline behavior '{0}' cannot be applied: {1}",
+        category: "SecureHive.MediatR",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

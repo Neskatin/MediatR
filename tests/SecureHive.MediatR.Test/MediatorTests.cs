@@ -125,6 +125,27 @@ public sealed class MediatorTests
         Assert.Equal(new Outcome<int>(expectedValue, expectedError), outcome);
     }
 
+    [Fact]
+    public async Task SendAsync_RegisteredGlobalBehavior_RunsOnlyAppliedBehaviors()
+    {
+        // Arrange
+        var events = new List<string>();
+        var services = new ServiceCollection()
+            .AddSingleton(events)
+            .AddTransient<IRequestHandler<RegisteredCommand>, RegisteredHandler>()
+            .AddGlobalPipelineBehavior(typeof(RegisteredBehavior<>))
+            .AddSecureHiveMediator();
+
+        await using var provider = services.BuildServiceProvider();
+        var mediator = provider.GetRequiredService<IMediator>();
+
+        // Act
+        await mediator.SendAsync(new RegisteredCommand(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(["registered", "handler"], events);
+    }
+
     private sealed class Counter
     {
         public int Value { get; set; }
@@ -145,6 +166,7 @@ public sealed class MediatorTests
         public ValueTask<int> HandleAsync(GetCounter request, CancellationToken cancellationToken = default) => ValueTask.FromResult(counter.Value);
     }
 
+    [GlobalPipelineBehavior]
     internal sealed class EventRequestBehavior<TRequest> : IPipelineBehavior<TRequest>
         where TRequest : ICounterEventRequest
     {
@@ -253,6 +275,7 @@ public sealed class DivideHandler : IQueryHandler<Divide, Outcome<int>>
         => ValueTask.FromResult(new Outcome<int>(request.Dividend / request.Divisor, null));
 }
 
+[GlobalPipelineBehavior]
 public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Outcome<TValue>>
     where TRequest : IRequest<Outcome<TValue>>, IValidatable
 {
@@ -262,4 +285,48 @@ public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRe
         RequestHandlerDelegate<Outcome<TValue>> next,
         CancellationToken cancellationToken = default)
         => request.Validate() is { } error ? new(default, error) : await next();
+}
+
+public interface IRegisteredRequest : IRequest;
+
+public sealed record RegisteredCommand : ICommand, IRegisteredRequest;
+
+public sealed class RegisteredHandler(List<string> events) : ICommandHandler<RegisteredCommand>
+{
+    public ValueTask HandleAsync(RegisteredCommand request, CancellationToken cancellationToken = default)
+    {
+        events.Add("handler");
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class RegisteredBehavior<TRequest> : IPipelineBehavior<TRequest>
+    where TRequest : IRegisteredRequest
+{
+    public static ValueTask HandleAsync(
+        IServiceProvider serviceProvider,
+        TRequest request,
+        RequestHandlerDelegate next,
+        CancellationToken cancellationToken = default)
+    {
+        serviceProvider.GetRequiredService<List<string>>().Add("registered");
+
+        return next();
+    }
+}
+
+public sealed class UnappliedBehavior<TRequest> : IPipelineBehavior<TRequest>
+    where TRequest : IRegisteredRequest
+{
+    public static ValueTask HandleAsync(
+        IServiceProvider serviceProvider,
+        TRequest request,
+        RequestHandlerDelegate next,
+        CancellationToken cancellationToken = default)
+    {
+        serviceProvider.GetRequiredService<List<string>>().Add("unapplied");
+
+        return next();
+    }
 }

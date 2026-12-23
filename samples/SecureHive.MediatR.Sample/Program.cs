@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using SecureHive.MediatR;
+using SecureHive.MediatR.Sample.Behaviors;
 using SecureHive.MediatR.Sample.Data;
 using SecureHive.MediatR.Sample.Features;
 
@@ -7,6 +8,7 @@ var services = new ServiceCollection();
 
 services.AddSingleton<UserStore>();
 services.AddSecureHiveMediator();
+services.AddGlobalPipelineBehavior(typeof(ConsoleQueryBehavior<,>));
 services.AddTransient<IRequestHandler<CreateUser, Guid>, CreateUserHandler>();
 services.AddTransient<IRequestHandler<GetUser, UserDetails?>, GetUserHandler>();
 services.AddTransient<IRequestHandler<RenameUser>, RenameUserHandler>();

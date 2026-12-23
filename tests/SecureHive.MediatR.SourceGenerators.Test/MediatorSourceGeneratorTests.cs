@@ -289,6 +289,7 @@ public sealed class MediatorSourceGeneratorTests
 
             public sealed record Reset : ICommand;
 
+            [GlobalPipelineBehavior]
             internal sealed class AuditBehavior<TRequest> : IPipelineBehavior<TRequest>
                 where TRequest : IAuditedCommand
             {
@@ -324,6 +325,7 @@ public sealed class MediatorSourceGeneratorTests
 
             public sealed record FindName(int Id) : IQuery<string?>;
 
+            [GlobalPipelineBehavior]
             public sealed class PassThroughBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
                 where TRequest : IRequest<TResponse>
             {
@@ -345,9 +347,11 @@ public sealed class MediatorSourceGeneratorTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("[PipelineBehavior(typeof(ResultBehavior<,>), Order = 1)]")]
-    public void Generate_BehaviorForWrappedResponse_InfersWrappedType(string handlerAttribute)
+    [InlineData("", "[GlobalPipelineBehavior]")]
+    [InlineData("[PipelineBehavior(typeof(ResultBehavior<,>), Order = 1)]", "")]
+    [InlineData("[PipelineBehavior(typeof(ResultBehavior<,>), Order = 1)]", "[GlobalPipelineBehavior]")]
+    [InlineData("[PipelineBehavior(typeof(ResultBehavior<Wrapped, int>), Order = 1)]", "[GlobalPipelineBehavior]")]
+    public void Generate_BehaviorForWrappedResponse_InfersWrappedType(string handlerAttribute, string behaviorAttribute)
     {
         // Arrange
         var source = $$"""
@@ -372,6 +376,7 @@ public sealed class MediatorSourceGeneratorTests
                 }
             }
 
+            {{behaviorAttribute}}
             public sealed class ResultBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Result<TValue>>
                 where TRequest : IRequest<Result<TValue>>
             {
@@ -390,6 +395,137 @@ public sealed class MediatorSourceGeneratorTests
         Assert.Single(generated.Split('\n'), line => line.Contains("ResultBehavior", StringComparison.Ordinal));
         Assert.Contains("global::Sample.ResultBehavior<global::Sample.Wrapped, global::System.Int32>.HandleAsync(", generated);
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Fact]
+    public void Generate_UnmarkedBehavior_IsNotApplied()
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(registration: "");
+
+        // Act
+        var result = RunGenerator(source);
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+
+        // Assert
+        Assert.DoesNotContain("Behavior", generated);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>));")]
+    [InlineData("services?.AddGlobalPipelineBehavior(order: 5, behaviorType: typeof(FirstBehavior<,>));")]
+    [InlineData("ServiceCollectionExtensions.AddGlobalPipelineBehavior(services, typeof(FirstBehavior<Increment, int>));")]
+    public void Generate_RegisteredGlobalBehavior_GeneratesStaticWrapper(string registration)
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(registration);
+
+        // Act
+        var result = RunGenerator(source);
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+
+        // Assert
+        Assert.Single(generated.Split('\n'), line => line.Contains("Behavior<", StringComparison.Ordinal));
+        Assert.Contains("global::Sample.FirstBehavior<global::Sample.Increment, global::System.Int32>.HandleAsync(", generated);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("", "[GlobalPipelineBehavior(Order = 2)]", "[GlobalPipelineBehavior(Order = 1)]", "")]
+    [InlineData("services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>), 3);", "[GlobalPipelineBehavior(Order = 1)]", "[GlobalPipelineBehavior(Order = 2)]", "")]
+    [InlineData("services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>), 1);", "", "[GlobalPipelineBehavior(Order = 2)]", "[PipelineBehavior(typeof(FirstBehavior<,>), Order = 3)]")]
+    public void Generate_GlobalBehaviorOrders_AppliesMostSpecificOrderOnce(string registration, string firstAttribute, string secondAttribute, string handlerAttribute)
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(registration, firstAttribute, secondAttribute, handlerAttribute);
+
+        // Act
+        var result = RunGenerator(source);
+        var calls = GetGeneratedText(result, "GeneratedMediatorExtensions")
+            .Split('\n')
+            .Where(line => line.Contains("Behavior<", StringComparison.Ordinal))
+            .ToArray();
+
+        // Assert
+        Assert.Collection(
+            calls,
+            innermost => Assert.Contains("FirstBehavior", innermost, StringComparison.Ordinal),
+            outermost => Assert.Contains("SecondBehavior", outermost, StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("var type = typeof(FirstBehavior<,>); services.AddGlobalPipelineBehavior(type);")]
+    [InlineData("var order = 1; services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>), order);")]
+    [InlineData("services.AddGlobalPipelineBehavior(typeof(string));")]
+    [InlineData("services.AddGlobalPipelineBehavior(typeof(HiddenBehavior<,>));")]
+    public void Generate_InvalidGlobalRegistration_ReportsError(string registration)
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(registration);
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("SHMED002", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+    }
+
+    private static string CreateGlobalBehaviorSource(
+        string registration,
+        string firstAttribute = "",
+        string secondAttribute = "",
+        string handlerAttribute = "")
+    {
+        return $$"""
+            using Microsoft.Extensions.DependencyInjection;
+            using SecureHive.MediatR;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using ServiceCollectionExtensions = SecureHive.MediatR.ServiceCollectionExtensions;
+
+            namespace Sample;
+
+            public sealed record Increment(int Value) : ICommand<int>;
+
+            {{handlerAttribute}}
+            public sealed class IncrementHandler : ICommandHandler<Increment, int>
+            {
+                public ValueTask<int> HandleAsync(Increment request, CancellationToken cancellationToken) => ValueTask.FromResult(request.Value + 1);
+            }
+
+            {{firstAttribute}}
+            public sealed class FirstBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+                where TRequest : IRequest<TResponse>
+            {
+                public static ValueTask<TResponse> HandleAsync(System.IServiceProvider serviceProvider, TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+
+            {{secondAttribute}}
+            public sealed class SecondBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+                where TRequest : IRequest<TResponse>
+            {
+                public static ValueTask<TResponse> HandleAsync(System.IServiceProvider serviceProvider, TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+
+            public static class Startup
+            {
+                public static void Configure(IServiceCollection services)
+                {
+                    {{registration}}
+                }
+
+                private sealed class HiddenBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+                    where TRequest : IRequest<TResponse>
+                {
+                    public static ValueTask<TResponse> HandleAsync(System.IServiceProvider serviceProvider, TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+                }
+            }
+            """;
     }
 
     private static GeneratorRunResult RunGenerator(string source)
@@ -429,6 +565,7 @@ public sealed class MediatorSourceGeneratorTests
             .ToList();
 
         references.Add(MetadataReference.CreateFromFile(typeof(IRequest).Assembly.Location));
+        references.Add(MetadataReference.CreateFromFile(typeof(ServiceCollectionExtensions).Assembly.Location));
         references.Add(MetadataReference.CreateFromFile(typeof(Task).GetTypeInfo().Assembly.Location));
 
         return [.. references];
