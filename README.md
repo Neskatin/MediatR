@@ -9,33 +9,21 @@ A lightweight mediator and CQS library with source-generator support.
 
 ## Installation
 
-Version **1.0.0** targets **.NET 11**. Use the .NET 11 SDK to compile projects that use the source generator.
-
-Packages are published to GitHub Packages:
-
 | Package                               | Purpose                                                                                                    |
 |---------------------------------------|------------------------------------------------------------------------------------------------------------|
 | `SecureHive.MediatR`                  | Mediator implementation and Microsoft DI registration; includes abstractions transitively.                 |
 | `SecureHive.MediatR.Abstractions`     | Request, handler, and pipeline contracts for projects that do not need the runtime.                        |
 | `SecureHive.MediatR.SourceGenerators` | Compiler analyzer that generates strongly typed dispatch methods; add it to projects that define requests. |
 
-GitHub Packages requires authentication. Add the source once with a personal access token (classic) with the `read:packages` scope:
-
-```bash
-dotnet nuget add source https://nuget.pkg.github.com/Neskatin/index.json --name GitHub --username <github-user> --password <token> --store-password-in-clear-text
-```
-
-On Windows, you can omit `--store-password-in-clear-text`.
-
 Install the runtime and generator into your application:
 
 ```bash
-dotnet add package SecureHive.MediatR --version 1.0.0
-dotnet add package SecureHive.MediatR.SourceGenerators --version 1.0.0
-dotnet add package Microsoft.Extensions.DependencyInjection --version 11.0.1
+dotnet add package SecureHive.MediatR
+dotnet add package SecureHive.MediatR.SourceGenerators
+dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 
-Set `PrivateAssets="all"` on the generator's `PackageReference` so consuming projects explicitly opt into code generation. Package versions belong in `Directory.Packages.props` if your project uses central package management.
+Set `PrivateAssets="all"` on the generator's `PackageReference` so consuming projects explicitly opt into code generation.
 
 ## Quick Start
 
@@ -194,7 +182,7 @@ dotnet run --project samples/SecureHive.MediatR.Sample/SecureHive.MediatR.Sample
 
 ## Development
 
-Requires the .NET SDK pinned in `global.json` and access to GitHub Packages (see [Installation](#installation)). `NuGet.config` already contains the `GitHub` source, so inside this repository use `dotnet nuget update source GitHub` with the same credential options.
+Requires the .NET SDK pinned in `global.json`.
 
 Run all checks (build, test, lint, license) with:
 

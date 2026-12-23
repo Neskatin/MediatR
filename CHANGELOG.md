@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
-- Initial GitHub Packages release of `SecureHive.MediatR`, `SecureHive.MediatR.Abstractions`, and `SecureHive.MediatR.SourceGenerators`, migrated from Azure DevOps.
+- Initial release of `SecureHive.MediatR`, `SecureHive.MediatR.Abstractions`, and `SecureHive.MediatR.SourceGenerators`, migrated from Azure DevOps.
 - Explicit request, command, and query contracts with `ValueTask<TResponse>` or `ValueTask` results and cancellation support.
 - Microsoft dependency injection registration with `AddSecureHiveMediator()`.
 - Strongly typed, source-generated `SendAsync` methods for concrete requests.
