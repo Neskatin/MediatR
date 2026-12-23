@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Microsoft dependency injection registration with `AddSecureHiveMediator()`.
 - Strongly typed, source-generated `SendAsync` methods for concrete requests.
 - Static pipeline behaviors, applied per handler with `[PipelineBehavior]` or to all matching requests with `[GlobalPipelineBehavior]` or `AddGlobalPipelineBehavior()`.
+- `[IgnoreGlobalPipelineBehavior]` to exclude a handler's request from all global pipeline behaviors.
 - Compiler diagnostic `SHMED001` for multiple handlers targeting the same request.
 - Compiler diagnostic `SHMED002` for global pipeline behaviors that cannot be applied.
 - A runnable console sample with command, query, and pipeline behavior examples.

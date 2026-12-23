@@ -8,6 +8,8 @@ internal static class GeneratorConstants
 
     public const string GlobalPipelineBehaviorAttributeName = "SecureHive.MediatR.GlobalPipelineBehaviorAttribute";
 
+    public const string IgnoreGlobalPipelineBehaviorAttributeName = "SecureHive.MediatR.IgnoreGlobalPipelineBehaviorAttribute";
+
     public const string ServiceCollectionExtensionsName = "SecureHive.MediatR.ServiceCollectionExtensions";
 
     public const string GlobalRegistrationMethodName = "AddGlobalPipelineBehavior";

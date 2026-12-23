@@ -456,6 +456,49 @@ public sealed class MediatorSourceGeneratorTests
         Assert.Empty(result.Diagnostics);
     }
 
+    [Fact]
+    public void Generate_IgnoreGlobalPipelineBehavior_SkipsAllGlobalBehaviors()
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(
+            registration: "services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>));",
+            secondAttribute: "[GlobalPipelineBehavior]",
+            handlerAttribute: "[IgnoreGlobalPipelineBehavior]") + """
+
+            public sealed record Other : ICommand<int>;
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+
+        // Assert
+        Assert.DoesNotContain("Behavior<global::Sample.Increment,", generated);
+        Assert.Contains("FirstBehavior<global::Sample.Other,", generated);
+        Assert.Contains("SecondBehavior<global::Sample.Other,", generated);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void Generate_IgnoreGlobalWithHandlerBehavior_KeepsHandlerBehavior()
+    {
+        // Arrange
+        var source = CreateGlobalBehaviorSource(
+            registration: "",
+            firstAttribute: "[GlobalPipelineBehavior]",
+            secondAttribute: "[GlobalPipelineBehavior]",
+            handlerAttribute: "[IgnoreGlobalPipelineBehavior, PipelineBehavior(typeof(FirstBehavior<,>))]");
+
+        // Act
+        var result = RunGenerator(source);
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+
+        // Assert
+        Assert.Contains("FirstBehavior<global::Sample.Increment,", generated);
+        Assert.DoesNotContain("SecondBehavior", generated);
+        Assert.Empty(result.Diagnostics);
+    }
+
     [Theory]
     [InlineData("var type = typeof(FirstBehavior<,>); services.AddGlobalPipelineBehavior(type);")]
     [InlineData("var order = 1; services.AddGlobalPipelineBehavior(typeof(FirstBehavior<,>), order);")]

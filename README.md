@@ -170,6 +170,16 @@ Use `AddGlobalPipelineBehavior` for behaviors from another project or package; t
 
 All three accept an order, which defaults to `0`. Lower values run first on entry and last on exit; ties are ordered by the fully qualified behavior type name. A behavior applied in several ways runs once, using the order from the handler attribute, then the registration, then the global attribute.
 
+Add `[IgnoreGlobalPipelineBehavior]` to a handler to skip all global behaviors for its request, no matter how they were made global. Behaviors applied with `[PipelineBehavior]` on that handler still run. Like `[PipelineBehavior]`, it must be in the project that defines the request.
+
+```csharp
+[IgnoreGlobalPipelineBehavior]
+[PipelineBehavior(typeof(AuditGetUserBehavior))]
+public sealed class GetUserHandler : IQueryHandler<GetUser, UserDetails>
+```
+
+The following handler sets an explicit order:
+
 ```csharp
 public sealed record GetUser(Guid Id) : IQuery<UserDetails>;
 

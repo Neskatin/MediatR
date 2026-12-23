@@ -31,6 +31,10 @@ internal static class PipelineBehaviorProvider
             attributedBehaviors.Select(static behavior => $"{behavior.RequestType}|{behavior.BehaviorType}"),
             StringComparer.Ordinal);
 
+        var requestsIgnoringGlobalBehaviors = new HashSet<string>(
+            typeSymbols.SelectMany(GetRequestsIgnoringGlobalBehaviors),
+            StringComparer.Ordinal);
+
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
         var globalBehaviors = GlobalPipelineBehaviorProvider.Collect(
                 compilation,
@@ -44,7 +48,8 @@ internal static class PipelineBehaviorProvider
                     GetBehaviorTypeName(behavior.BehaviorType),
                     GetClosedBehaviorTypeName(behavior.BehaviorType, match.Substitutions!),
                     behavior.Order)))
-            .Where(behavior => !attributedBehaviorKeys.Contains($"{behavior.RequestType}|{behavior.BehaviorType}"));
+            .Where(behavior => !requestsIgnoringGlobalBehaviors.Contains(behavior.RequestType)
+                && !attributedBehaviorKeys.Contains($"{behavior.RequestType}|{behavior.BehaviorType}"));
 
         var behaviors = attributedBehaviors
             .Concat(globalBehaviors)
@@ -105,6 +110,17 @@ internal static class PipelineBehaviorProvider
         }
 
         return builder.ToImmutable();
+    }
+
+    private static IEnumerable<string> GetRequestsIgnoringGlobalBehaviors(INamedTypeSymbol typeSymbol)
+    {
+        var ignoresGlobalBehaviors = typeSymbol.GetAttributes()
+            .Any(static attribute => attribute.AttributeClass?.ToDisplayString() == GeneratorConstants.IgnoreGlobalPipelineBehaviorAttributeName);
+
+        return ignoresGlobalBehaviors
+            ? RequestSymbolHelpers.GetRequestHandlerInterfaces(typeSymbol)
+                .Select(static handlerInterface => handlerInterface.TypeArguments[0].ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat))
+            : [];
     }
 
     public static bool IsPipelineBehaviorType(INamedTypeSymbol typeSymbol)
