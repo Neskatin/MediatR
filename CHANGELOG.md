@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
 ### Added
 
 - Initial release of `SecureHive.MediatR`, `SecureHive.MediatR.Abstractions`, and `SecureHive.MediatR.SourceGenerators`, migrated from Azure DevOps.
@@ -22,7 +24,3 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - `SecureHive.MediatR` and `SecureHive.MediatR.Abstractions` target .NET 11 instead of .NET 10.
 - **Breaking:** Handlers, pipeline behaviors, and `SendAsync` return the response type declared by the request instead of wrapping it in `ErrorOr<TResponse>`. Requests without a response return `ValueTask`. To keep the previous results, declare them explicitly, e.g. `IQuery<ErrorOr<User>>`.
 - Generic pipeline behaviors can target a wrapped response type, e.g. `IPipelineBehavior<TRequest, Result<TValue>>`.
-
-### Removed
-
-- Dependency on `SecureHive.ErrorOr`.
