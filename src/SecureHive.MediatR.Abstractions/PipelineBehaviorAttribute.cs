@@ -4,7 +4,7 @@ namespace SecureHive.MediatR;
 /// Adds a request-specific pipeline behavior to a request handler.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
-public class PipelineBehaviorAttribute(Type behaviorType) : Attribute
+public sealed class PipelineBehaviorAttribute(Type behaviorType) : Attribute
 {
     /// <summary>
     /// Gets the behavior implementation type.

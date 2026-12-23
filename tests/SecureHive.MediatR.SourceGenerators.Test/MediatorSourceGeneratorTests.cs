@@ -840,6 +840,175 @@ public sealed class MediatorSourceGeneratorTests
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
     }
 
+    [Theory]
+    [InlineData("", "[PipelineBehavior(typeof(AuditBehavior<,>))]", true)]
+    [InlineData("[GlobalPipelineBehavior]", "[IgnoreGlobalPipelineBehavior]", false)]
+    public void Generate_GenericHandlerWithRenamedTypeParameters_AppliesHandlerAttributes(string behaviorAttribute, string handlerAttribute, bool expectedApplied)
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: "public sealed record Read<T>(T Value) : IQuery<int>;",
+            handler: $"{handlerAttribute} public sealed class ReadHandler<TItem> : IQueryHandler<Read<TItem>, int> {{ public ValueTask<int> HandleAsync(Read<TItem> request, CancellationToken cancellationToken) => new(1); }}",
+            behaviorAttribute: behaviorAttribute);
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("AuditBehavior<global::Sample.Read<T>, global::System.Int32>", StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Fact]
+    public void Generate_BehaviorOnClosedGenericRequestHandler_ReportsError()
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: "public sealed record Read<T>(T Value) : IQuery<int>;",
+            handler: "[PipelineBehavior(typeof(AuditBehavior<,>))] public sealed class ReadHandler : IQueryHandler<Read<int>, int> { public ValueTask<int> HandleAsync(Read<int> request, CancellationToken cancellationToken) => new(1); }");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        Assert.Equal("SHMED004", Assert.Single(result.Diagnostics).Id);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Theory]
+    [InlineData("struct", "int", true)]
+    [InlineData("struct", "int?", false)]
+    [InlineData("unmanaged", "int", true)]
+    [InlineData("unmanaged", "int?", false)]
+    [InlineData("unmanaged", "Managed", false)]
+    [InlineData("notnull", "string", true)]
+    [InlineData("notnull", "string?", false)]
+    [InlineData("notnull", "int?", false)]
+    [InlineData("class", "string", true)]
+    [InlineData("class", "string?", false)]
+    [InlineData("class?", "string?", true)]
+    public void Generate_ConstrainedGlobalBehavior_AppliesOnlyToMatchingResponse(string constraint, string responseType, bool expectedApplied)
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: $"public record struct Managed(string Value); public sealed record Read : IQuery<{responseType}>;",
+            behaviorAttribute: "[GlobalPipelineBehavior]",
+            responseConstraint: $"where TResponse : {constraint}");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("AuditBehavior<", StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Theory]
+    [InlineData("where T : notnull", true)]
+    [InlineData("where T : struct", true)]
+    [InlineData("where T : class", true)]
+    [InlineData("where T : class?", false)]
+    [InlineData("", false)]
+    public void Generate_NotNullBehaviorForGenericResponse_RespectsTypeParameterConstraints(string requestConstraint, bool expectedApplied)
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: $"public sealed record Read<T> : IQuery<T> {requestConstraint};",
+            behaviorAttribute: "[GlobalPipelineBehavior]",
+            responseConstraint: "where TResponse : notnull");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("AuditBehavior<", StringComparison.Ordinal));
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Fact]
+    public void Generate_FileLocalGlobalBehavior_ReportsError()
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: "public sealed record Read : IQuery<int>;",
+            behaviorAttribute: "[GlobalPipelineBehavior]",
+            behaviorAccessibility: "file");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        Assert.Equal("SHMED002", Assert.Single(result.Diagnostics).Id);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Fact]
+    public void Generate_PrivateHandlerBehavior_ReportsError()
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: "public sealed record Read : IQuery<int>;",
+            handler: """
+                [PipelineBehavior(typeof(HiddenBehavior))]
+                public sealed class ReadHandler : IQueryHandler<Read, int>
+                {
+                    public ValueTask<int> HandleAsync(Read request, CancellationToken cancellationToken) => new(1);
+
+                    private sealed class HiddenBehavior : IPipelineBehavior<Read, int>
+                    {
+                        public static ValueTask<int> HandleAsync(IServiceProvider services, Read request, RequestHandlerDelegate<int> next, CancellationToken cancellationToken) => next();
+                    }
+                }
+                """);
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("SHMED004", diagnostic.Id);
+        Assert.Contains("not accessible", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    private static string CreateBehaviorSource(
+        string request,
+        string handler = "",
+        string behaviorAttribute = "",
+        string behaviorAccessibility = "public",
+        string responseConstraint = "")
+    {
+        return $$"""
+            #nullable enable
+            using SecureHive.MediatR;
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            {{request}}
+
+            {{handler}}
+
+            {{behaviorAttribute}}
+            {{behaviorAccessibility}} sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+                where TRequest : IRequest<TResponse>
+                {{responseConstraint}}
+            {
+                public static ValueTask<TResponse> HandleAsync(IServiceProvider services, TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+            """;
+    }
+
+    private static void AssertCompilesWithoutWarnings(GeneratorRunResult result)
+        => Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
+
     private static string CreateGlobalBehaviorSource(
         string registration,
         string firstAttribute = "",

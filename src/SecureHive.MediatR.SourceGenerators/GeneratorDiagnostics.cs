@@ -28,10 +28,10 @@ internal static class GeneratorDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    public static readonly DiagnosticDescriptor IncompatibleHandlerBehavior = new(
+    public static readonly DiagnosticDescriptor InvalidHandlerBehavior = new(
         id: "SHMED004",
-        title: "Pipeline behavior does not fit the handler",
-        messageFormat: "Pipeline behavior '{0}' does not fit any request handled by '{1}'",
+        title: "Pipeline behavior cannot be applied to the handler",
+        messageFormat: "Pipeline behavior '{0}' cannot be applied to handler '{1}': {2}",
         category: "SecureHive.MediatR",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

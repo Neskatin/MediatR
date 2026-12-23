@@ -99,7 +99,7 @@ internal static class GlobalPipelineBehaviorProvider
             return false;
         }
 
-        if (!compilation.IsSymbolAccessibleWithin(behaviorType, compilation.Assembly))
+        if (!RequestSymbolHelpers.IsAccessible(behaviorType, compilation))
         {
             Report(diagnostics, location, behaviorType.ToDisplayString(), "it is not accessible from generated code");
             return false;

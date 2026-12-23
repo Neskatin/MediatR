@@ -23,7 +23,7 @@ dotnet add package SecureHive.MediatR.SourceGenerators
 dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 
-Set `PrivateAssets="all"` on the generator's `PackageReference` so consuming projects explicitly opt into code generation.
+The generator is a development dependency: `dotnet add package` marks it as private, so consuming projects explicitly opt into code generation.
 
 ## Quick Start
 
@@ -97,7 +97,7 @@ The generator discovers concrete request types that implement `IRequest`, `IRequ
 
 Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
 
-The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, error `SHMED003` if a request or its response type is inaccessible to generated dispatch, and error `SHMED004` if a `[PipelineBehavior]` does not fit any request of its handler.
+The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, error `SHMED003` if a request or its response type is inaccessible to generated dispatch, and error `SHMED004` if a `[PipelineBehavior]` cannot be applied to its handler, e.g. because it does not fit any request or is inaccessible to generated code.
 
 ```csharp
 using SecureHive.MediatR;
@@ -173,6 +173,8 @@ Use `AddGlobalPipelineBehavior` for behaviors from another project or package; t
 All three accept an order, which defaults to `0`. Lower values run first on entry and last on exit; ties are ordered by the fully qualified behavior type name. A behavior applied in several ways runs once, using the order from the handler attribute, then the registration, then the global attribute.
 
 Add `[IgnoreGlobalPipelineBehavior]` to a handler to skip all global behaviors for its request, no matter how they were made global. Behaviors applied with `[PipelineBehavior]` on that handler still run. Like `[PipelineBehavior]`, it must be in the project that defines the request.
+
+Dispatch for a generic request is generated once for all type arguments. Both handler attributes therefore need a generic handler, e.g. `Handler<T> : IQueryHandler<GetItem<T>, T>`. On a handler for a closed request such as `GetItem<int>`, `[PipelineBehavior]` reports `SHMED004` and `[IgnoreGlobalPipelineBehavior]` has no effect.
 
 ```csharp
 [IgnoreGlobalPipelineBehavior]

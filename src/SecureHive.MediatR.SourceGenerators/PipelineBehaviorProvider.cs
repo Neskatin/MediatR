@@ -61,12 +61,12 @@ internal static class PipelineBehaviorProvider
         INamedTypeSymbol typeSymbol,
         ImmutableArray<Diagnostic>.Builder diagnostics)
     {
-        var targets = RequestSymbolHelpers.GetHandlerPipelineTargets(typeSymbol).ToArray();
-        if (targets.Length == 0)
+        if (!RequestSymbolHelpers.GetRequestHandlerInterfaces(typeSymbol).Any())
         {
             return [];
         }
 
+        var targets = RequestSymbolHelpers.GetHandlerPipelineTargets(typeSymbol).ToArray();
         var builder = ImmutableArray.CreateBuilder<PipelineBehaviorType>();
 
         foreach (var attribute in typeSymbol.GetAttributes().Where(attribute => attribute.AttributeClass?.ToDisplayString() == GeneratorConstants.PipelineBehaviorAttributeName))
@@ -79,6 +79,12 @@ internal static class PipelineBehaviorProvider
 
             var order = GetBehaviorOrder(attribute);
             var behaviorDefinition = behaviorType.IsUnboundGenericType ? behaviorType.OriginalDefinition : behaviorType;
+            if (!RequestSymbolHelpers.IsAccessible(behaviorDefinition, compilation))
+            {
+                ReportInvalidBehavior(diagnostics, attribute, behaviorDefinition, typeSymbol, "it is not accessible from generated code");
+                continue;
+            }
+
             var applied = targets
                 .Select(target => CreateBehavior(compilation, behaviorDefinition, order, target))
                 .OfType<PipelineBehaviorType>()
@@ -88,15 +94,13 @@ internal static class PipelineBehaviorProvider
             {
                 builder.AddRange(applied);
             }
+            else if (targets.Length == 0)
+            {
+                ReportInvalidBehavior(diagnostics, attribute, behaviorDefinition, typeSymbol, "the handler does not cover every use of its request type");
+            }
             else if (behaviorType.IsUnboundGenericType || IsPipelineBehaviorType(behaviorType))
             {
-                diagnostics.Add(Diagnostic.Create(
-                    GeneratorDiagnostics.IncompatibleHandlerBehavior,
-                    attribute.ApplicationSyntaxReference is { } syntax
-                        ? Location.Create(syntax.SyntaxTree, syntax.Span)
-                        : typeSymbol.Locations.FirstOrDefault(),
-                    behaviorDefinition.ToDisplayString(),
-                    typeSymbol.ToDisplayString()));
+                ReportInvalidBehavior(diagnostics, attribute, behaviorDefinition, typeSymbol, "it does not fit any request of the handler");
             }
             else
             {
@@ -111,6 +115,23 @@ internal static class PipelineBehaviorProvider
         }
 
         return builder.ToImmutable();
+    }
+
+    private static void ReportInvalidBehavior(
+        ImmutableArray<Diagnostic>.Builder diagnostics,
+        AttributeData attribute,
+        INamedTypeSymbol behaviorType,
+        INamedTypeSymbol handlerType,
+        string reason)
+    {
+        diagnostics.Add(Diagnostic.Create(
+            GeneratorDiagnostics.InvalidHandlerBehavior,
+            attribute.ApplicationSyntaxReference is { } syntax
+                ? Location.Create(syntax.SyntaxTree, syntax.Span)
+                : handlerType.Locations.FirstOrDefault(),
+            behaviorType.ToDisplayString(),
+            handlerType.ToDisplayString(),
+            reason));
     }
 
     /// <summary>
@@ -157,8 +178,8 @@ internal static class PipelineBehaviorProvider
             .Any(static attribute => attribute.AttributeClass?.ToDisplayString() == GeneratorConstants.IgnoreGlobalPipelineBehaviorAttributeName);
 
         return ignoresGlobalBehaviors
-            ? RequestSymbolHelpers.GetRequestHandlerInterfaces(typeSymbol)
-                .Select(static handlerInterface => handlerInterface.TypeArguments[0].ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat))
+            ? RequestSymbolHelpers.GetHandlerPipelineTargets(typeSymbol)
+                .Select(static target => target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat))
             : [];
     }
 
@@ -264,12 +285,24 @@ internal static class PipelineBehaviorProvider
         ITypeSymbol candidate,
         IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
     {
-        if (typeParameter.HasReferenceTypeConstraint && !candidate.IsReferenceType)
+        if (typeParameter.HasReferenceTypeConstraint
+            && (!candidate.IsReferenceType
+                || (typeParameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated && CanBeNull(candidate))))
         {
             return false;
         }
 
-        if (typeParameter.HasValueTypeConstraint && !candidate.IsValueType)
+        if (typeParameter.HasValueTypeConstraint && (!candidate.IsValueType || IsNullableValueType(candidate)))
+        {
+            return false;
+        }
+
+        if (typeParameter.HasUnmanagedTypeConstraint && !candidate.IsUnmanagedType)
+        {
+            return false;
+        }
+
+        if (typeParameter.HasNotNullConstraint && CanBeNull(candidate))
         {
             return false;
         }
@@ -280,6 +313,27 @@ internal static class PipelineBehaviorProvider
         }
 
         return typeParameter.ConstraintTypes.All(constraintType => SatisfiesConstraint(candidate, constraintType, substitutions));
+    }
+
+    private static bool IsNullableValueType(ITypeSymbol typeSymbol)
+        => typeSymbol.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
+    /// <summary>
+    /// Determines whether the compiler treats a type as possibly null, which violates non-nullable constraints.
+    /// </summary>
+    private static bool CanBeNull(ITypeSymbol typeSymbol)
+    {
+        if (typeSymbol.NullableAnnotation == NullableAnnotation.Annotated || IsNullableValueType(typeSymbol))
+        {
+            return true;
+        }
+
+        return typeSymbol is ITypeParameterSymbol typeParameter
+            && !typeParameter.HasNotNullConstraint
+            && !typeParameter.HasValueTypeConstraint
+            && !(typeParameter.HasReferenceTypeConstraint
+                && typeParameter.ReferenceTypeConstraintNullableAnnotation != NullableAnnotation.Annotated)
+            && typeParameter.ConstraintNullableAnnotations.All(static annotation => annotation == NullableAnnotation.Annotated);
     }
 
     private static bool SatisfiesConstraint(

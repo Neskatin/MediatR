@@ -20,19 +20,34 @@ internal static class RequestSymbolHelpers
         return null;
     }
 
+    /// <summary>
+    /// Gets the requests of a handler as they are declared, so they match the generated dispatch methods.
+    /// </summary>
+    /// <remarks>
+    /// Dispatch is generated once per request declaration. A handler for a closed generic request, e.g. <c>Request&lt;int&gt;</c>,
+    /// covers only part of it and has no target.
+    /// </remarks>
     public static IEnumerable<PipelineTarget> GetHandlerPipelineTargets(INamedTypeSymbol typeSymbol)
         => GetRequestHandlerInterfaces(typeSymbol)
-            .Select(CreateHandlerPipelineTarget)
+            .Select(static handlerInterface => handlerInterface.TypeArguments[0])
+            .OfType<INamedTypeSymbol>()
+            .Where(CoversRequestDeclaration)
+            .Select(static requestType => GetPipelineTarget(requestType.OriginalDefinition))
             .OfType<PipelineTarget>();
 
-    private static PipelineTarget? CreateHandlerPipelineTarget(INamedTypeSymbol handlerInterface)
+    private static bool CoversRequestDeclaration(INamedTypeSymbol requestType)
     {
-        return handlerInterface.TypeArguments[0] is INamedTypeSymbol requestType
-            ? new PipelineTarget(
-                requestType,
-                handlerInterface.TypeArguments.Length == 2,
-                handlerInterface.TypeArguments.Length == 2 ? handlerInterface.TypeArguments[1] : null)
-            : null;
+        var typeArguments = GetTypeArguments(requestType).ToArray();
+
+        return typeArguments.All(static typeArgument => typeArgument is ITypeParameterSymbol)
+            && typeArguments.Distinct(SymbolEqualityComparer.Default).Count() == typeArguments.Length;
+    }
+
+    private static IEnumerable<ITypeSymbol> GetTypeArguments(INamedTypeSymbol typeSymbol)
+    {
+        return typeSymbol.ContainingType is { } containingType
+            ? GetTypeArguments(containingType).Concat(typeSymbol.TypeArguments)
+            : typeSymbol.TypeArguments;
     }
 
     public static string? GetRequestResponseType(INamedTypeSymbol typeSymbol)
@@ -124,7 +139,10 @@ internal static class RequestSymbolHelpers
         => IsAccessible(requestType, compilation)
             && (GetRequestResponseTypeSymbol(requestType) is not { } responseType || IsAccessible(responseType, compilation));
 
-    private static bool IsAccessible(ITypeSymbol typeSymbol, Compilation compilation)
+    /// <summary>
+    /// Determines whether generated code can access a type, including its containing types and type arguments.
+    /// </summary>
+    public static bool IsAccessible(ITypeSymbol typeSymbol, Compilation compilation)
     {
         return typeSymbol switch
         {

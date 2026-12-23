@@ -5,6 +5,7 @@
     <PackageId>SecureHive.MediatR.SourceGenerators</PackageId>
     <Description>Source generators for SecureHive.MediatR mediator request dispatch and pipeline metadata.</Description>
     <IsRoslynComponent>true</IsRoslynComponent>
+    <DevelopmentDependency>true</DevelopmentDependency>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <LangVersion>latest</LangVersion>
