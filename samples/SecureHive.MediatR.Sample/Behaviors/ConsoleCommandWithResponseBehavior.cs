@@ -1,11 +1,9 @@
-using SecureHive.ErrorOr;
-
 namespace SecureHive.MediatR.Sample.Behaviors;
 
 public sealed class ConsoleCommandWithResponseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : ICommand<TResponse>
 {
-    public static async ValueTask<ErrorOr<TResponse>> HandleAsync(
+    public static async ValueTask<TResponse> HandleAsync(
         IServiceProvider serviceProvider,
         TRequest request,
         RequestHandlerDelegate<TResponse> next,

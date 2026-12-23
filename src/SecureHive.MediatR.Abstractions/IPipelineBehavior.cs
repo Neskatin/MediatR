@@ -1,19 +1,17 @@
-using SecureHive.ErrorOr;
-
 namespace SecureHive.MediatR;
 
 /// <summary>
 /// Represents the next request handler step in a pipeline.
 /// </summary>
-/// <returns>A value task that completes with either success or one or more errors.</returns>
-public delegate ValueTask<ErrorOr<Success>> RequestHandlerDelegate();
+/// <returns>A value task that completes when the request has been handled.</returns>
+public delegate ValueTask RequestHandlerDelegate();
 
 /// <summary>
 /// Represents the next request handler step in a pipeline that returns a response.
 /// </summary>
 /// <typeparam name="TResponse">The response type.</typeparam>
-/// <returns>The response produced by the next step, or one or more errors.</returns>
-public delegate ValueTask<ErrorOr<TResponse>> RequestHandlerDelegate<TResponse>();
+/// <returns>The response produced by the next step.</returns>
+public delegate ValueTask<TResponse> RequestHandlerDelegate<TResponse>();
 
 /// <summary>
 /// Defines a pipeline behavior for requests without a response.
@@ -29,8 +27,8 @@ public interface IPipelineBehavior<in TRequest>
     /// <param name="request">The request.</param>
     /// <param name="next">The next pipeline step.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
-    /// <returns>A value task that completes with either success or one or more errors.</returns>
-    static abstract ValueTask<ErrorOr<Success>> HandleAsync(
+    /// <returns>A value task that completes when the request has been handled.</returns>
+    static abstract ValueTask HandleAsync(
         IServiceProvider serviceProvider,
         TRequest request,
         RequestHandlerDelegate next,
@@ -52,8 +50,8 @@ public interface IPipelineBehavior<in TRequest, TResponse>
     /// <param name="request">The request.</param>
     /// <param name="next">The next pipeline step.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
-    /// <returns>The response produced by the behavior or the next step, or one or more errors.</returns>
-    static abstract ValueTask<ErrorOr<TResponse>> HandleAsync(
+    /// <returns>The response produced by the behavior or the next step.</returns>
+    static abstract ValueTask<TResponse> HandleAsync(
         IServiceProvider serviceProvider,
         TRequest request,
         RequestHandlerDelegate<TResponse> next,

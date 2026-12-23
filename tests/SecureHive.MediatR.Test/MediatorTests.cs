@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using SecureHive.ErrorOr;
 
 namespace SecureHive.MediatR.Test;
 
@@ -106,6 +105,26 @@ public sealed class MediatorTests
         Assert.Equal(["first before", "second before", "handler", "second after", "first after"], events);
     }
 
+    [Theory]
+    [InlineData(10, 2, 5, null)]
+    [InlineData(10, 0, 0, "Divisor must not be zero.")]
+    public async Task SendAsync_ConsumerDefinedResult_ReturnsResultFromPipeline(int dividend, int divisor, int expectedValue, string? expectedError)
+    {
+        // Arrange
+        var services = new ServiceCollection()
+            .AddTransient<IRequestHandler<Divide, Outcome<int>>, DivideHandler>()
+            .AddSecureHiveMediator();
+
+        await using var provider = services.BuildServiceProvider();
+        var mediator = provider.GetRequiredService<IMediator>();
+
+        // Act
+        var outcome = await mediator.SendAsync(new Divide(dividend, divisor), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new Outcome<int>(expectedValue, expectedError), outcome);
+    }
+
     private sealed class Counter
     {
         public int Value { get; set; }
@@ -113,23 +132,23 @@ public sealed class MediatorTests
 
     private sealed class IncrementCounterHandler(Counter counter) : ICommandHandler<IncrementCounter>
     {
-        public ValueTask<ErrorOr<Success>> HandleAsync(IncrementCounter request, CancellationToken cancellationToken = default)
+        public ValueTask HandleAsync(IncrementCounter request, CancellationToken cancellationToken = default)
         {
             counter.Value += request.Amount;
 
-            return ValueTask.FromResult<ErrorOr<Success>>(Result.Success);
+            return ValueTask.CompletedTask;
         }
     }
 
     private sealed class GetCounterHandler(Counter counter) : IQueryHandler<GetCounter, int>
     {
-        public ValueTask<ErrorOr<int>> HandleAsync(GetCounter request, CancellationToken cancellationToken = default) => ValueTask.FromResult<ErrorOr<int>>(counter.Value);
+        public ValueTask<int> HandleAsync(GetCounter request, CancellationToken cancellationToken = default) => ValueTask.FromResult(counter.Value);
     }
 
     internal sealed class EventRequestBehavior<TRequest> : IPipelineBehavior<TRequest>
         where TRequest : ICounterEventRequest
     {
-        public static async ValueTask<ErrorOr<Success>> HandleAsync(
+        public static async ValueTask HandleAsync(
             IServiceProvider serviceProvider,
             TRequest request,
             RequestHandlerDelegate next,
@@ -137,10 +156,8 @@ public sealed class MediatorTests
         {
             var events = serviceProvider.GetRequiredService<List<string>>();
             events.Add($"before {typeof(TRequest).Name}");
-            var result = await next();
+            await next();
             events.Add($"after {typeof(TRequest).Name}");
-
-            return result;
         }
     }
 }
@@ -156,12 +173,12 @@ public sealed record SpecificCounterCommand : ICommand;
 [PipelineBehavior(typeof(SpecificCounterBehavior))]
 public sealed class SpecificCounterHandler : ICommandHandler<SpecificCounterCommand>
 {
-    public ValueTask<ErrorOr<Success>> HandleAsync(SpecificCounterCommand request, CancellationToken cancellationToken = default) => ValueTask.FromResult<ErrorOr<Success>>(Result.Success);
+    public ValueTask HandleAsync(SpecificCounterCommand request, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 }
 
 public sealed class SpecificCounterBehavior : IPipelineBehavior<SpecificCounterCommand>
 {
-    public static async ValueTask<ErrorOr<Success>> HandleAsync(
+    public static async ValueTask HandleAsync(
         IServiceProvider serviceProvider,
         SpecificCounterCommand request,
         RequestHandlerDelegate next,
@@ -169,10 +186,8 @@ public sealed class SpecificCounterBehavior : IPipelineBehavior<SpecificCounterC
     {
         var events = serviceProvider.GetRequiredService<List<string>>();
         events.Add("specific before");
-        var result = await next();
+        await next();
         events.Add("specific after");
-
-        return result;
     }
 }
 
@@ -182,17 +197,17 @@ public sealed record OrderedCounterCommand : ICommand;
 [PipelineBehavior(typeof(SecondOrderedCounterBehavior), Order = 2)]
 public sealed class OrderedCounterHandler(List<string> events) : ICommandHandler<OrderedCounterCommand>
 {
-    public ValueTask<ErrorOr<Success>> HandleAsync(OrderedCounterCommand request, CancellationToken cancellationToken = default)
+    public ValueTask HandleAsync(OrderedCounterCommand request, CancellationToken cancellationToken = default)
     {
         events.Add("handler");
 
-        return ValueTask.FromResult<ErrorOr<Success>>(Result.Success);
+        return ValueTask.CompletedTask;
     }
 }
 
 public sealed class FirstOrderedCounterBehavior : IPipelineBehavior<OrderedCounterCommand>
 {
-    public static async ValueTask<ErrorOr<Success>> HandleAsync(
+    public static async ValueTask HandleAsync(
         IServiceProvider serviceProvider,
         OrderedCounterCommand request,
         RequestHandlerDelegate next,
@@ -200,16 +215,14 @@ public sealed class FirstOrderedCounterBehavior : IPipelineBehavior<OrderedCount
     {
         var events = serviceProvider.GetRequiredService<List<string>>();
         events.Add("first before");
-        var result = await next();
+        await next();
         events.Add("first after");
-
-        return result;
     }
 }
 
 public sealed class SecondOrderedCounterBehavior : IPipelineBehavior<OrderedCounterCommand>
 {
-    public static async ValueTask<ErrorOr<Success>> HandleAsync(
+    public static async ValueTask HandleAsync(
         IServiceProvider serviceProvider,
         OrderedCounterCommand request,
         RequestHandlerDelegate next,
@@ -217,9 +230,36 @@ public sealed class SecondOrderedCounterBehavior : IPipelineBehavior<OrderedCoun
     {
         var events = serviceProvider.GetRequiredService<List<string>>();
         events.Add("second before");
-        var result = await next();
+        await next();
         events.Add("second after");
-
-        return result;
     }
+}
+
+public sealed record Outcome<T>(T? Value, string? Error);
+
+public interface IValidatable
+{
+    string? Validate();
+}
+
+public sealed record Divide(int Dividend, int Divisor) : IQuery<Outcome<int>>, IValidatable
+{
+    public string? Validate() => Divisor == 0 ? "Divisor must not be zero." : null;
+}
+
+public sealed class DivideHandler : IQueryHandler<Divide, Outcome<int>>
+{
+    public ValueTask<Outcome<int>> HandleAsync(Divide request, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(new Outcome<int>(request.Dividend / request.Divisor, null));
+}
+
+public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Outcome<TValue>>
+    where TRequest : IRequest<Outcome<TValue>>, IValidatable
+{
+    public static async ValueTask<Outcome<TValue>> HandleAsync(
+        IServiceProvider serviceProvider,
+        TRequest request,
+        RequestHandlerDelegate<Outcome<TValue>> next,
+        CancellationToken cancellationToken = default)
+        => request.Validate() is { } error ? new(default, error) : await next();
 }

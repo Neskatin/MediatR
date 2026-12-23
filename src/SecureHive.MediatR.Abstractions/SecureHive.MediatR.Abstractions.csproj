@@ -6,8 +6,4 @@
     <Description>Abstractions for SecureHive.MediatR CQS request types, handlers, and pipeline behaviors.</Description>
   </PropertyGroup>
 
-  <ItemGroup>
-    <PackageReference Include="SecureHive.ErrorOr"/>
-  </ItemGroup>
-
 </Project>

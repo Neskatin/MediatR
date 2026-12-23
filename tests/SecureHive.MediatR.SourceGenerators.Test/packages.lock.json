@@ -218,10 +218,7 @@
         }
       },
       "securehive.mediatr.abstractions": {
-        "type": "Project",
-        "dependencies": {
-          "SecureHive.ErrorOr": "[1.0.0, )"
-        }
+        "type": "Project"
       },
       "securehive.mediatr.sourcegenerators": {
         "type": "Project"
@@ -231,12 +228,6 @@
         "requested": "[5.9.0, )",
         "resolved": "5.9.0",
         "contentHash": "jMNOo+uoBGiWbZ6Wx0dqU93r5WD4P5WnIRZdoz67RP5N09OUetHgAbo4L7hihOH1NHdD2TgW5/l+SP4gQukwww=="
-      },
-      "SecureHive.ErrorOr": {
-        "type": "CentralTransitive",
-        "requested": "[1.0.0, )",
-        "resolved": "1.0.0",
-        "contentHash": "juO9VblNNhUF2eSL/VC/+WGVlMrPPIZxJP3DX7ZH/SXyByb+ZOHBMTBPwKN4SgdScBrrqzGTqjqJFPg8EgcujA=="
       }
     }
   }

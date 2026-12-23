@@ -28,7 +28,7 @@ internal static class RequestSymbolHelpers
     }
 
     public static string? GetRequestResponseType(INamedTypeSymbol typeSymbol)
-        => GetRequestResponseTypeSymbol(typeSymbol)?.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
+        => GetRequestResponseTypeSymbol(typeSymbol)?.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat);
 
     private static ITypeSymbol? GetRequestResponseTypeSymbol(INamedTypeSymbol typeSymbol)
     {

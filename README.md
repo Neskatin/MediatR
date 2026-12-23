@@ -25,7 +25,7 @@ GitHub Packages requires authentication. Add the source once with a personal acc
 dotnet nuget add source https://nuget.pkg.github.com/Neskatin/index.json --name GitHub --username <github-user> --password <token> --store-password-in-clear-text
 ```
 
-On Windows, you can omit `--store-password-in-clear-text`. [`SecureHive.ErrorOr`](https://github.com/Neskatin/ErrorOr) is a transitive dependency from the same source.
+On Windows, you can omit `--store-password-in-clear-text`.
 
 Install the runtime and generator into your application:
 
@@ -43,7 +43,6 @@ This complete console application defines a request, registers its handler, and 
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
-using SecureHive.ErrorOr;
 using SecureHive.MediatR;
 
 var services = new ServiceCollection();
@@ -52,17 +51,17 @@ services.AddTransient<IRequestHandler<Greet, string>, GreetHandler>();
 
 await using var provider = services.BuildServiceProvider();
 var mediator = provider.GetRequiredService<IMediator>();
-var result = await mediator.SendAsync(new Greet("Ada"));
+var greeting = await mediator.SendAsync(new Greet("Ada"));
 
-Console.WriteLine(result.IsError ? result.FirstError.Description : result.Value);
+Console.WriteLine(greeting);
 
 public sealed record Greet(string Name) : IQuery<string>;
 
 public sealed class GreetHandler : IQueryHandler<Greet, string>
 {
-    public ValueTask<ErrorOr<string>> HandleAsync(Greet request, CancellationToken cancellationToken)
+    public ValueTask<string> HandleAsync(Greet request, CancellationToken cancellationToken)
     {
-        return ValueTask.FromResult<ErrorOr<string>>($"Hello, {request.Name}!");
+        return ValueTask.FromResult($"Hello, {request.Name}!");
     }
 }
 ```
@@ -74,16 +73,15 @@ Register handlers against `IRequestHandler<TRequest>` or `IRequestHandler<TReque
 `SecureHive.MediatR.Abstractions` provides explicit command/query contracts for projects that define requests, handlers, or pipeline behaviors without depending on the runtime package:
 
 ```csharp
-using SecureHive.ErrorOr;
 using SecureHive.MediatR;
 
 public sealed record CreateUser(string Name) : ICommand<Guid>;
 
 public sealed class CreateUserHandler : ICommandHandler<CreateUser, Guid>
 {
-    public ValueTask<ErrorOr<Guid>> HandleAsync(CreateUser request, CancellationToken cancellationToken)
+    public ValueTask<Guid> HandleAsync(CreateUser request, CancellationToken cancellationToken)
     {
-        return ValueTask.FromResult<ErrorOr<Guid>>(Guid.NewGuid());
+        return ValueTask.FromResult(Guid.NewGuid());
     }
 }
 ```
@@ -125,6 +123,23 @@ public readonly record struct RebuildIndex : ICommand;
 
 `AddSecureHiveMediator()` registers the mediator. Register each handler explicitly using the `IRequestHandler<TRequest>` or `IRequestHandler<TRequest, TResponse>` contract resolved by generated dispatch methods.
 
+## Response Types
+
+The request decides what is returned. Handlers and generated `SendAsync` methods return `ValueTask<TResponse>` with exactly the declared `TResponse`; requests without a response return `ValueTask`.
+
+```csharp
+public sealed record GetUser(Guid Id) : IQuery<UserDetails>;           // plain value
+public sealed record FindUser(Guid Id) : IQuery<UserDetails?>;         // nullable value
+public sealed record LoadUser(Guid Id) : IQuery<Result<UserDetails>>;  // your own or a third-party result type
+```
+
+A generic behavior can target a result type and, for example, return a failure without calling the handler. It runs only for requests whose response is that type:
+
+```csharp
+public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Result<TValue>>
+    where TRequest : IRequest<Result<TValue>>
+```
+
 ## Pipeline Behaviors
 
 Pipeline behaviors are stateless types with static `HandleAsync` methods. Use the provided `IServiceProvider` parameter to resolve any dependencies needed by the behavior.
@@ -136,7 +151,7 @@ services.AddTransient<IRequestHandler<CreateUser, Guid>, CreateUserHandler>();
 public sealed class LoggingRequestBehavior<TRequest> : IPipelineBehavior<TRequest>
     where TRequest : IRequest
 {
-    public static async ValueTask<ErrorOr<Success>> HandleAsync(
+    public static async ValueTask HandleAsync(
         IServiceProvider serviceProvider,
         TRequest request,
         RequestHandlerDelegate next,
@@ -145,7 +160,7 @@ public sealed class LoggingRequestBehavior<TRequest> : IPipelineBehavior<TReques
         var logger = serviceProvider.GetRequiredService<ILogger<LoggingRequestBehavior<TRequest>>>();
         logger.LogInformation("Handling {RequestType}", typeof(TRequest).Name);
 
-        return await next();
+        await next();
     }
 }
 ```
@@ -160,14 +175,12 @@ public sealed record GetUser(Guid Id) : IQuery<UserDetails>;
 [PipelineBehavior(typeof(AuditGetUserBehavior), Order = 10)]
 public sealed class GetUserHandler : IQueryHandler<GetUser, UserDetails>
 {
-    public ValueTask<ErrorOr<UserDetails>> HandleAsync(GetUser request, CancellationToken cancellationToken)
+    public ValueTask<UserDetails> HandleAsync(GetUser request, CancellationToken cancellationToken)
     {
-        return ValueTask.FromResult<ErrorOr<UserDetails>>(new UserDetails(request.Id, "Ada"));
+        return ValueTask.FromResult(new UserDetails(request.Id, "Ada"));
     }
 }
 ```
-
-Handlers and generated `SendAsync` methods return `ErrorOr<TResponse>`. Requests without a response return `ErrorOr<Success>`.
 
 All async methods use the `Async` postfix, including `SendAsync` and `HandleAsync`.
 

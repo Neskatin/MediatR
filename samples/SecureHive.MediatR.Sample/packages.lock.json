@@ -15,16 +15,7 @@
         }
       },
       "securehive.mediatr.abstractions": {
-        "type": "Project",
-        "dependencies": {
-          "SecureHive.ErrorOr": "[1.0.0, )"
-        }
-      },
-      "SecureHive.ErrorOr": {
-        "type": "CentralTransitive",
-        "requested": "[1.0.0, )",
-        "resolved": "1.0.0",
-        "contentHash": "juO9VblNNhUF2eSL/VC/+WGVlMrPPIZxJP3DX7ZH/SXyByb+ZOHBMTBPwKN4SgdScBrrqzGTqjqJFPg8EgcujA=="
+        "type": "Project"
       }
     }
   }

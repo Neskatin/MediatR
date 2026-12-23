@@ -34,10 +34,12 @@ internal static class PipelineBehaviorProvider
         var discoveredBehaviors = typeSymbols
             .Where(static typeSymbol => IsAccessibleFromGeneratedCode(typeSymbol) && IsPipelineBehaviorType(typeSymbol))
             .SelectMany(behaviorType => requests
-                .Where(request => IsApplicable(behaviorType, request))
-                .Select(request => new PipelineBehaviorType(
-                    request.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                .Select(request => (Request: request, Substitutions: FindApplicableSubstitutions(behaviorType, request)))
+                .Where(static match => match.Substitutions is not null)
+                .Select(match => new PipelineBehaviorType(
+                    match.Request.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
                     GetBehaviorTypeName(behaviorType),
+                    GetClosedBehaviorTypeName(behaviorType, match.Substitutions!),
                     order: 0)))
             .Where(behavior => !attributedBehaviorKeys.Contains($"{behavior.RequestType}|{behavior.BehaviorType}"));
 
@@ -89,7 +91,11 @@ internal static class PipelineBehaviorProvider
             var behaviorType = GetBehaviorType(attribute);
             if (behaviorType is not null)
             {
-                builder.Add(new(target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat), behaviorType, GetBehaviorOrder(attribute)));
+                builder.Add(new(
+                    target.RequestType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                    behaviorType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
+                    GetAttributedBehaviorTypeName(behaviorType, target),
+                    GetBehaviorOrder(attribute)));
             }
         }
 
@@ -112,53 +118,75 @@ internal static class PipelineBehaviorProvider
         return true;
     }
 
-    private static bool IsApplicable(INamedTypeSymbol behaviorType, PipelineTarget request)
+    private static IReadOnlyDictionary<ITypeSymbol, ITypeSymbol>? FindApplicableSubstitutions(INamedTypeSymbol behaviorType, PipelineTarget request)
     {
-        foreach (var behaviorInterface in behaviorType.AllInterfaces.Where(IsPipelineBehaviorInterface))
+        return behaviorType.AllInterfaces
+            .Where(IsPipelineBehaviorInterface)
+            .Select(behaviorInterface => InferSubstitutions(behaviorType, behaviorInterface, request))
+            .FirstOrDefault(substitutions => substitutions is not null
+                && behaviorType.TypeParameters.All(typeParameter =>
+                    TypeParameterConstraintsMatch(typeParameter, substitutions[typeParameter], substitutions)));
+    }
+
+    /// <summary>
+    /// Infers the behavior's type arguments by matching its pipeline interface against the request and response types.
+    /// </summary>
+    private static IReadOnlyDictionary<ITypeSymbol, ITypeSymbol>? InferSubstitutions(
+        INamedTypeSymbol behaviorType,
+        INamedTypeSymbol behaviorInterface,
+        PipelineTarget request)
+    {
+        if (request.HasResponse != (behaviorInterface.TypeArguments.Length == 2))
         {
-            if (request.HasResponse != (behaviorInterface.TypeArguments.Length == 2))
+            return null;
+        }
+
+        var substitutions = new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+
+        if (!TryInfer(behaviorInterface.TypeArguments[0], request.RequestType, substitutions))
+        {
+            return null;
+        }
+
+        if (request.HasResponse
+            && (request.ResponseType is null || !TryInfer(behaviorInterface.TypeArguments[1], request.ResponseType, substitutions)))
+        {
+            return null;
+        }
+
+        return behaviorType.TypeParameters.All(substitutions.ContainsKey) ? substitutions : null;
+    }
+
+    private static bool TryInfer(ITypeSymbol pattern, ITypeSymbol candidate, Dictionary<ITypeSymbol, ITypeSymbol> substitutions)
+    {
+        if (pattern is ITypeParameterSymbol)
+        {
+            if (substitutions.TryGetValue(pattern, out var existing))
             {
-                continue;
+                return SymbolEqualityComparer.Default.Equals(existing, candidate);
             }
 
-            var substitutions = new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-            AddTypeParameterSubstitution(substitutions, behaviorInterface.TypeArguments[0], request.RequestType);
-
-            if (request is { HasResponse: true, ResponseType: not null })
-            {
-                AddTypeParameterSubstitution(substitutions, behaviorInterface.TypeArguments[1], request.ResponseType);
-            }
-
-            if (!TypeArgumentMatches(behaviorInterface.TypeArguments[0], request.RequestType, substitutions))
-            {
-                continue;
-            }
-
-            if (request.HasResponse
-                && (request.ResponseType is null || !TypeArgumentMatches(behaviorInterface.TypeArguments[1], request.ResponseType, substitutions)))
-            {
-                continue;
-            }
-
+            substitutions.Add(pattern, candidate);
             return true;
         }
 
-        return false;
-    }
-
-    private static void AddTypeParameterSubstitution(Dictionary<ITypeSymbol, ITypeSymbol> substitutions, ITypeSymbol behaviorArgument, ITypeSymbol candidateType)
-    {
-        if (behaviorArgument is ITypeParameterSymbol)
+        if (pattern is IArrayTypeSymbol patternArray && candidate is IArrayTypeSymbol candidateArray)
         {
-            substitutions[behaviorArgument] = candidateType;
+            return patternArray.Rank == candidateArray.Rank
+                && TryInfer(patternArray.ElementType, candidateArray.ElementType, substitutions);
         }
-    }
 
-    private static bool TypeArgumentMatches(ITypeSymbol behaviorArgument, ITypeSymbol candidateType, IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
-    {
-        return behaviorArgument is ITypeParameterSymbol typeParameter
-            ? TypeParameterConstraintsMatch(typeParameter, candidateType, substitutions)
-            : SymbolEqualityComparer.Default.Equals(behaviorArgument, candidateType);
+        if (pattern is INamedTypeSymbol { IsGenericType: true } patternType
+            && candidate is INamedTypeSymbol { IsGenericType: true } candidateType)
+        {
+            return SymbolEqualityComparer.Default.Equals(patternType.OriginalDefinition, candidateType.OriginalDefinition)
+                && (patternType.ContainingType is null || TryInfer(patternType.ContainingType, candidateType.ContainingType, substitutions))
+                && patternType.TypeArguments
+                    .Zip(candidateType.TypeArguments, static (patternArgument, candidateArgument) => (patternArgument, candidateArgument))
+                    .All(pair => TryInfer(pair.patternArgument, pair.candidateArgument, substitutions));
+        }
+
+        return SymbolEqualityComparer.Default.Equals(pattern, candidate);
     }
 
     private static bool TypeParameterConstraintsMatch(
@@ -266,16 +294,43 @@ internal static class PipelineBehaviorProvider
             : behaviorType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
     }
 
-    private static string? GetBehaviorType(AttributeData attribute)
+    private static string GetClosedBehaviorTypeName(INamedTypeSymbol behaviorType, IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
+    {
+        var closedType = behaviorType.IsGenericType
+            ? behaviorType.Construct([.. behaviorType.TypeParameters.Select(typeParameter => substitutions[typeParameter])])
+            : behaviorType;
+
+        return closedType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat);
+    }
+
+    private static string GetAttributedBehaviorTypeName(ITypeSymbol behaviorType, PipelineTarget request)
+    {
+        if (behaviorType is INamedTypeSymbol { IsUnboundGenericType: true } unboundType)
+        {
+            var definition = unboundType.OriginalDefinition;
+            var substitutions = definition.AllInterfaces
+                .Where(IsPipelineBehaviorInterface)
+                .Select(behaviorInterface => InferSubstitutions(definition, behaviorInterface, request))
+                .FirstOrDefault(static candidate => candidate is not null);
+
+            if (substitutions is not null)
+            {
+                return GetClosedBehaviorTypeName(definition, substitutions);
+            }
+        }
+
+        // A behavior that does not fit the request is emitted as written, so the compiler reports the mismatch.
+        return behaviorType.ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat);
+    }
+
+    private static ITypeSymbol? GetBehaviorType(AttributeData attribute)
     {
         if (attribute.ConstructorArguments.Length == 0)
         {
             return null;
         }
 
-        return attribute.ConstructorArguments[0].Value is ITypeSymbol behaviorType
-            ? behaviorType.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat)
-            : null;
+        return attribute.ConstructorArguments[0].Value as ITypeSymbol;
     }
 
     private static int GetBehaviorOrder(AttributeData attribute)

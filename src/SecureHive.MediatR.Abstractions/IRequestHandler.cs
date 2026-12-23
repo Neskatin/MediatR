@@ -1,5 +1,3 @@
-using SecureHive.ErrorOr;
-
 namespace SecureHive.MediatR;
 
 /// <summary>
@@ -14,8 +12,8 @@ public interface IRequestHandler<in TRequest>
     /// </summary>
     /// <param name="request">The request to handle.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
-    /// <returns>A value task that completes with either success or one or more errors.</returns>
-    ValueTask<ErrorOr<Success>> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
+    /// <returns>A value task that completes when the request has been handled.</returns>
+    ValueTask HandleAsync(TRequest request, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -31,6 +29,6 @@ public interface IRequestHandler<in TRequest, TResponse>
     /// </summary>
     /// <param name="request">The request to handle.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
-    /// <returns>The response produced by the handler, or one or more errors.</returns>
-    ValueTask<ErrorOr<TResponse>> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
+    /// <returns>The response produced by the handler.</returns>
+    ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
 }

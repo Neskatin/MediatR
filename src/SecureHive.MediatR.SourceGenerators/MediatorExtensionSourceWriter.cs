@@ -40,11 +40,11 @@ internal static class MediatorExtensionSourceWriter
             .Append(" static ");
         if (responseType is null)
         {
-            builder.Append("global::System.Threading.Tasks.ValueTask<global::SecureHive.ErrorOr.ErrorOr<global::SecureHive.ErrorOr.Success>>");
+            builder.Append("global::System.Threading.Tasks.ValueTask");
         }
         else
         {
-            builder.Append("global::System.Threading.Tasks.ValueTask<global::SecureHive.ErrorOr.ErrorOr<").Append(responseType).Append(">>");
+            builder.Append("global::System.Threading.Tasks.ValueTask<").Append(responseType).Append('>');
         }
 
         builder
@@ -83,7 +83,7 @@ internal static class MediatorExtensionSourceWriter
                 .Append(request.FullTypeName)
                 .AppendLine(">>(serviceProvider).HandleAsync(request, cancellationToken);");
 
-            AppendSpecificBehaviorWrappers(builder, request, behaviors, responseType);
+            AppendSpecificBehaviorWrappers(builder, behaviors);
         }
         else
         {
@@ -109,7 +109,7 @@ internal static class MediatorExtensionSourceWriter
                 .Append(responseType)
                 .AppendLine(">>(serviceProvider).HandleAsync(request, cancellationToken);");
 
-            AppendSpecificBehaviorWrappers(builder, request, behaviors, responseType);
+            AppendSpecificBehaviorWrappers(builder, behaviors);
         }
 
         builder.AppendLine("        return next();");
@@ -117,31 +117,16 @@ internal static class MediatorExtensionSourceWriter
         builder.AppendLine();
     }
 
-    private static void AppendSpecificBehaviorWrappers(StringBuilder builder, RequestType request, IReadOnlyList<PipelineBehaviorType> behaviors, string? responseType)
+    private static void AppendSpecificBehaviorWrappers(StringBuilder builder, IReadOnlyList<PipelineBehaviorType> behaviors)
     {
         foreach (var behavior in behaviors.Reverse())
         {
             builder.AppendLine("        {");
             builder.AppendLine("            var nextBehavior = next;");
             builder.Append("            next = () => ");
-            builder.Append(CloseBehaviorTypeName(behavior.BehaviorType, request.FullTypeName, responseType));
+            builder.Append(behavior.ClosedBehaviorType);
             builder.AppendLine(".HandleAsync(serviceProvider, request, nextBehavior, cancellationToken);");
             builder.AppendLine("        }");
         }
-    }
-
-    private static string CloseBehaviorTypeName(string behaviorType, string requestType, string? responseType)
-    {
-        if (behaviorType.EndsWith("<,>", StringComparison.Ordinal) && responseType is not null)
-        {
-            return behaviorType.Substring(0, behaviorType.Length - 3) + "<" + requestType + ", " + responseType + ">";
-        }
-
-        if (behaviorType.EndsWith("<>", StringComparison.Ordinal))
-        {
-            return behaviorType.Substring(0, behaviorType.Length - 2) + "<" + requestType + ">";
-        }
-
-        return behaviorType;
     }
 }
