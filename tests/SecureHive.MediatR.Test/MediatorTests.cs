@@ -200,11 +200,11 @@ public sealed class SpecificCounterHandler : ICommandHandler<SpecificCounterComm
 
 public sealed class SpecificCounterBehavior : IPipelineBehavior<SpecificCounterCommand>
 {
-    public static async ValueTask HandleAsync(
+    static async ValueTask IPipelineBehavior<SpecificCounterCommand>.HandleAsync(
         IServiceProvider serviceProvider,
         SpecificCounterCommand request,
         RequestHandlerDelegate next,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         var events = serviceProvider.GetRequiredService<List<string>>();
         events.Add("specific before");
@@ -279,11 +279,11 @@ public sealed class DivideHandler : IQueryHandler<Divide, Outcome<int>>
 public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Outcome<TValue>>
     where TRequest : IRequest<Outcome<TValue>>, IValidatable
 {
-    public static async ValueTask<Outcome<TValue>> HandleAsync(
+    static async ValueTask<Outcome<TValue>> IPipelineBehavior<TRequest, Outcome<TValue>>.HandleAsync(
         IServiceProvider serviceProvider,
         TRequest request,
         RequestHandlerDelegate<Outcome<TValue>> next,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
         => request.Validate() is { } error ? new(default, error) : await next();
 }
 

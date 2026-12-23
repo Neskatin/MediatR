@@ -66,6 +66,68 @@ public sealed class MediatorSourceGeneratorTests
     }
 
     [Fact]
+    public void Generate_ConstrainedGenericRequests_PreservesConstraintsAndEffectiveAccessibility()
+    {
+        // Arrange
+        const string Source = """
+            #nullable enable
+            using SecureHive.MediatR;
+
+            namespace Sample;
+
+            public interface IMarker;
+            public sealed record Read<T>(T Value) : IQuery<T> where T : class, IMarker, new();
+
+            internal class Outer<T> where T : class?
+            {
+                public class Middle<TNumber> where TNumber : unmanaged
+                {
+                    public sealed record Read<TValue>(T Value, TNumber Number) : IQuery<TValue> where TValue : T;
+                }
+            }
+            """;
+
+        // Act
+        var result = RunGenerator(Source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains("public static global::System.Threading.Tasks.ValueTask<T> SendAsync<T>", generated);
+        Assert.Contains("where T : class, global::Sample.IMarker, new()", generated);
+        Assert.Contains("internal static global::System.Threading.Tasks.ValueTask<TValue> SendAsync<T, TNumber, TValue>", generated);
+        Assert.Contains("where T : class? where TNumber : unmanaged where TValue : T", generated);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
+    }
+
+    [Theory]
+    [InlineData("public class Outer { private sealed record Hidden : ICommand; }")]
+    [InlineData("file sealed record Hidden : ICommand;")]
+    [InlineData("file class Outer { public sealed record Hidden : ICommand; }")]
+    public void Generate_InaccessibleRequest_ReportsDiagnosticAndSkipsDispatch(string declaration)
+    {
+        // Arrange
+        var source = $$"""
+            using SecureHive.MediatR;
+
+            {{declaration}}
+            public sealed record Visible : ICommand;
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("SHMED003", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains("Hidden", diagnostic.GetMessage(), StringComparison.Ordinal);
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains("global::Visible request", generated);
+        Assert.DoesNotContain("Hidden", generated);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(item => item.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Fact]
     public void Generate_RequestWithHandler_CompilesWithMediatorContracts()
     {
         const string Source = """
@@ -176,8 +238,64 @@ public sealed class MediatorSourceGeneratorTests
         var result = RunGenerator(Source);
         var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
 
-        Assert.Contains("global::Sample.AuditBehavior.HandleAsync(serviceProvider, request, nextBehavior, cancellationToken)", generated);
+        Assert.Contains("InvokeBehavior<global::Sample.AuditBehavior, global::Sample.Increment, global::System.Int32>(serviceProvider, request, nextBehavior, cancellationToken)", generated);
         Assert.DoesNotContain("GeneratedPipelineBehaviorAttribute", generated);
+    }
+
+    [Fact]
+    public void Generate_HandlerWithMultipleRequests_AppliesEachCompatibleBehavior()
+    {
+        // Arrange
+        const string Source = """
+            using SecureHive.MediatR;
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            public sealed record First : ICommand;
+            public readonly record struct Second : ICommand;
+
+            [PipelineBehavior(typeof(Audit<>))]
+            [PipelineBehavior(typeof(Shared))]
+            [PipelineBehavior(typeof(SecondOnly))]
+            public sealed class Handler : ICommandHandler<First>, ICommandHandler<Second>
+            {
+                public ValueTask HandleAsync(First request, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+                public ValueTask HandleAsync(Second request, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            }
+
+            public sealed class Audit<TRequest> : IPipelineBehavior<TRequest> where TRequest : IRequest
+            {
+                public static ValueTask HandleAsync(IServiceProvider services, TRequest request, RequestHandlerDelegate next, CancellationToken cancellationToken)
+                    => next();
+            }
+
+            public sealed class SecondOnly : IPipelineBehavior<Second>
+            {
+                public static ValueTask HandleAsync(IServiceProvider services, Second request, RequestHandlerDelegate next, CancellationToken cancellationToken)
+                    => next();
+            }
+
+            public sealed class Shared : IPipelineBehavior<IRequest>
+            {
+                static ValueTask IPipelineBehavior<IRequest>.HandleAsync(IServiceProvider services, IRequest request, RequestHandlerDelegate next, CancellationToken cancellationToken)
+                    => next();
+            }
+            """;
+
+        // Act
+        var result = RunGenerator(Source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Contains("InvokeBehavior<global::Sample.Audit<global::Sample.First>, global::Sample.First>", generated);
+        Assert.Contains("InvokeBehavior<global::Sample.Audit<global::Sample.Second>, global::Sample.Second>", generated);
+        Assert.Contains("InvokeBehavior<global::Sample.SecondOnly, global::Sample.Second>", generated);
+        Assert.Equal(2, generated.Split('\n').Count(line => line.Contains("InvokeBehavior<global::Sample.Shared, global::SecureHive.MediatR.IRequest>", StringComparison.Ordinal)));
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
     }
 
     [Fact]
@@ -227,8 +345,8 @@ public sealed class MediatorSourceGeneratorTests
         var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
 
         // Assert
-        const string OuterCall = "global::Sample.OuterBehavior<global::Sample.Increment, global::System.Int32>.HandleAsync(serviceProvider, request, nextBehavior, cancellationToken)";
-        const string InnerCall = "global::Sample.InnerBehavior<global::Sample.Increment, global::System.Int32>.HandleAsync(serviceProvider, request, nextBehavior, cancellationToken)";
+        const string OuterCall = "InvokeBehavior<global::Sample.OuterBehavior<global::Sample.Increment, global::System.Int32>,";
+        const string InnerCall = "InvokeBehavior<global::Sample.InnerBehavior<global::Sample.Increment, global::System.Int32>,";
         Assert.Contains(OuterCall, generated);
         Assert.Contains(InnerCall, generated);
         Assert.True(generated.IndexOf(InnerCall, StringComparison.Ordinal) < generated.IndexOf(OuterCall, StringComparison.Ordinal));
@@ -303,7 +421,7 @@ public sealed class MediatorSourceGeneratorTests
         var result = RunGenerator(Source);
         var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
 
-        Assert.Contains("global::Sample.AuditBehavior<global::Sample.Increment>.HandleAsync(serviceProvider, request, nextBehavior, cancellationToken)", generated);
+        Assert.Contains("InvokeBehavior<global::Sample.AuditBehavior<global::Sample.Increment>, global::Sample.Increment>(serviceProvider, request, nextBehavior, cancellationToken)", generated);
         Assert.DoesNotContain("PipelineBehaviorInvoker", generated);
         Assert.DoesNotContain("PipelineBehaviorRegistration", generated);
         Assert.DoesNotContain("GetServices", generated);
@@ -342,7 +460,7 @@ public sealed class MediatorSourceGeneratorTests
 
         // Assert
         Assert.Contains("ValueTask<global::System.String?> SendAsync(", generated);
-        Assert.Contains("global::Sample.PassThroughBehavior<global::Sample.FindName, global::System.String?>.HandleAsync(", generated);
+        Assert.Contains("global::Sample.PassThroughBehavior<global::Sample.FindName, global::System.String?>,", generated);
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
     }
 
@@ -393,7 +511,7 @@ public sealed class MediatorSourceGeneratorTests
 
         // Assert
         Assert.Single(generated.Split('\n'), line => line.Contains("ResultBehavior", StringComparison.Ordinal));
-        Assert.Contains("global::Sample.ResultBehavior<global::Sample.Wrapped, global::System.Int32>.HandleAsync(", generated);
+        Assert.Contains("global::Sample.ResultBehavior<global::Sample.Wrapped, global::System.Int32>,", generated);
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
     }
 
@@ -426,8 +544,8 @@ public sealed class MediatorSourceGeneratorTests
         var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
 
         // Assert
-        Assert.Single(generated.Split('\n'), line => line.Contains("Behavior<", StringComparison.Ordinal));
-        Assert.Contains("global::Sample.FirstBehavior<global::Sample.Increment, global::System.Int32>.HandleAsync(", generated);
+        Assert.Single(generated.Split('\n'), line => line.Contains("next = () => InvokeBehavior<", StringComparison.Ordinal));
+        Assert.Contains("global::Sample.FirstBehavior<global::Sample.Increment, global::System.Int32>,", generated);
         Assert.Empty(result.Diagnostics);
         Assert.Empty(result.Compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
     }
@@ -445,7 +563,7 @@ public sealed class MediatorSourceGeneratorTests
         var result = RunGenerator(source);
         var calls = GetGeneratedText(result, "GeneratedMediatorExtensions")
             .Split('\n')
-            .Where(line => line.Contains("Behavior<", StringComparison.Ordinal))
+            .Where(line => line.Contains("next = () => InvokeBehavior<", StringComparison.Ordinal))
             .ToArray();
 
         // Assert

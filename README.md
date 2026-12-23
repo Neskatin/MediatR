@@ -97,7 +97,7 @@ The generator discovers concrete request types that implement `IRequest`, `IRequ
 
 Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
 
-The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, and error `SHMED002` if a global pipeline behavior cannot be applied.
+The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, and error `SHMED003` if a request is inaccessible to generated dispatch.
 
 ```csharp
 using SecureHive.MediatR;
@@ -131,7 +131,7 @@ public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRe
 
 ## Pipeline Behaviors
 
-Pipeline behaviors are stateless types with static `HandleAsync` methods. Use the provided `IServiceProvider` parameter to resolve any dependencies needed by the behavior.
+Pipeline behaviors are stateless types with static `HandleAsync` methods. Behaviors can implement the pipeline interface explicitly. Use the provided `IServiceProvider` parameter to resolve any dependencies needed by the behavior.
 
 ```csharp
 [GlobalPipelineBehavior]
@@ -161,6 +161,8 @@ A behavior runs only where you apply it. Behaviors do not need DI registration f
 | One request           | `[PipelineBehavior(typeof(AuditGetUserBehavior))]` on the request's handler |
 
 A global behavior applies to every request that satisfies its type constraints. Requests with and without a response use different interfaces, so covering both takes two behaviors.
+
+On a handler that implements multiple handler interfaces, `[PipelineBehavior]` applies the behavior to each compatible request.
 
 Use `AddGlobalPipelineBehavior` for behaviors from another project or package; the attribute is only read from source in the current project. The generator evaluates the call at compile time:
 

@@ -19,4 +19,12 @@ internal static class GeneratorDiagnostics
         category: "SecureHive.MediatR",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InaccessibleRequest = new(
+        id: "SHMED003",
+        title: "Request is inaccessible to generated dispatch",
+        messageFormat: "Request type '{0}' cannot be accessed by generated dispatch. Make the request and its containing types accessible from the assembly.",
+        category: "SecureHive.MediatR",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

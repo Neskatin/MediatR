@@ -6,41 +6,58 @@ namespace SecureHive.MediatR.SourceGenerators;
 
 internal static class RequestProvider
 {
-    public static IncrementalValueProvider<ImmutableArray<RequestType>> Collect(IncrementalGeneratorInitializationContext context)
+    public static IncrementalValueProvider<(ImmutableArray<RequestType> Requests, ImmutableArray<Diagnostic> Diagnostics)> Collect(
+        IncrementalGeneratorInitializationContext context)
     {
         return context.SyntaxProvider.CreateSyntaxProvider(
                 static (node, _) => node is TypeDeclarationSyntax and not InterfaceDeclarationSyntax,
                 static (syntaxContext, _) => Create(syntaxContext))
-            .Where(static request => request is not null)
+            .Where(static result => result.Request is not null || result.Diagnostic is not null)
             .Collect()
-            .Select(static (requests, _) => requests
-                .Where(static request => request is not null)
-                .Select(static request => request!)
-                .GroupBy(static request => request.FullTypeName, StringComparer.Ordinal)
-                .Select(static group => group.First())
-                .OrderBy(static request => request.FullTypeName, StringComparer.Ordinal)
-                .ToImmutableArray());
+            .Select(static (results, _) => (
+                results.Select(static result => result.Request)
+                    .OfType<RequestType>()
+                    .GroupBy(static request => request.FullTypeName, StringComparer.Ordinal)
+                    .Select(static group => group.First())
+                    .OrderBy(static request => request.FullTypeName, StringComparer.Ordinal)
+                    .ToImmutableArray(),
+                results.Select(static result => result.Diagnostic)
+                    .OfType<Diagnostic>()
+                    .Distinct()
+                    .ToImmutableArray()));
     }
 
-    private static RequestType? Create(GeneratorSyntaxContext context)
+    private static (RequestType? Request, Diagnostic? Diagnostic) Create(GeneratorSyntaxContext context)
     {
         if (context.SemanticModel.GetDeclaredSymbol(context.Node) is not INamedTypeSymbol typeSymbol
             || typeSymbol is { IsAbstract: true })
         {
-            return null;
+            return default;
         }
 
         var responseType = RequestSymbolHelpers.GetRequestResponseType(typeSymbol);
         if (responseType is null && !RequestSymbolHelpers.ImplementsNonGenericRequest(typeSymbol))
         {
-            return null;
+            return default;
         }
 
-        return new(
-            RequestSymbolHelpers.GetTypeParameters(typeSymbol),
-            RequestSymbolHelpers.GetConstraints(typeSymbol),
-            RequestSymbolHelpers.GetAccessibility(typeSymbol),
-            typeSymbol.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat),
-            responseType);
+        var fullTypeName = typeSymbol.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
+        var compilation = context.SemanticModel.Compilation;
+        if (RequestSymbolHelpers.IsFileLocal(typeSymbol) || !compilation.IsSymbolAccessibleWithin(typeSymbol, compilation.Assembly))
+        {
+            return (null, Diagnostic.Create(GeneratorDiagnostics.InaccessibleRequest, typeSymbol.Locations.FirstOrDefault(), fullTypeName));
+        }
+
+        var typeParameters = RequestSymbolHelpers.GetTypeParameters(typeSymbol).ToArray();
+        var parameterList = typeParameters.Length == 0
+            ? string.Empty
+            : $"<{string.Join(", ", typeParameters.Select(static parameter => parameter.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat)))}>";
+
+        return (new(
+            parameterList,
+            RequestSymbolHelpers.GetConstraints(typeParameters),
+            RequestSymbolHelpers.IsPublic(typeSymbol) ? "public" : "internal",
+            fullTypeName,
+            responseType), null);
     }
 }

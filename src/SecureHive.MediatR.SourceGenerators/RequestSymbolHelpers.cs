@@ -17,9 +17,17 @@ internal static class RequestSymbolHelpers
             return new(typeSymbol, hasResponse: false);
         }
 
-        var handlerInterface = GetRequestHandlerInterfaces(typeSymbol).FirstOrDefault();
+        return null;
+    }
 
-        return handlerInterface?.TypeArguments[0] is INamedTypeSymbol requestType
+    public static IEnumerable<PipelineTarget> GetHandlerPipelineTargets(INamedTypeSymbol typeSymbol)
+        => GetRequestHandlerInterfaces(typeSymbol)
+            .Select(CreateHandlerPipelineTarget)
+            .OfType<PipelineTarget>();
+
+    private static PipelineTarget? CreateHandlerPipelineTarget(INamedTypeSymbol handlerInterface)
+    {
+        return handlerInterface.TypeArguments[0] is INamedTypeSymbol requestType
             ? new PipelineTarget(
                 requestType,
                 handlerInterface.TypeArguments.Length == 2,
@@ -49,36 +57,73 @@ internal static class RequestSymbolHelpers
             && candidate.MetadataName == "IRequest");
     }
 
-    public static string GetTypeParameters(INamedTypeSymbol typeSymbol)
+    public static IEnumerable<ITypeParameterSymbol> GetTypeParameters(INamedTypeSymbol typeSymbol)
     {
-        return typeSymbol.TypeParameters.Length == 0
-            ? string.Empty
-            : $"<{string.Join(", ", typeSymbol.TypeParameters.Select(parameter => parameter.Name))}>";
+        return typeSymbol.ContainingType is { } containingType
+            ? GetTypeParameters(containingType).Concat(typeSymbol.TypeParameters)
+            : typeSymbol.TypeParameters;
     }
 
-    public static string GetConstraints(INamedTypeSymbol typeSymbol)
+    public static string GetConstraints(IEnumerable<ITypeParameterSymbol> typeParameters)
     {
-        var constraints = typeSymbol.TypeParameters
-            .Select(parameter => parameter.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat))
-            .Select(constraint => constraint.Contains(" where ", StringComparison.Ordinal) ? constraint.Substring(constraint.IndexOf(" where ", StringComparison.Ordinal)) : string.Empty)
-            .Where(constraint => constraint.Length > 0);
-
-        return string.Join(" ", constraints);
-    }
-
-    public static string GetAccessibility(INamedTypeSymbol typeSymbol)
-    {
-        return typeSymbol.DeclaredAccessibility switch
+        var clauses = new List<string>();
+        foreach (var parameter in typeParameters)
         {
-            Accessibility.Public => "public",
-            Accessibility.Internal => "internal",
-            Accessibility.Private => "private",
-            Accessibility.Protected => "protected",
-            Accessibility.ProtectedAndInternal => "private protected",
-            Accessibility.ProtectedOrInternal => "protected internal",
-            _ => "internal"
-        };
+            var constraints = GetConstraintTypes(parameter).ToArray();
+            if (constraints.Length > 0)
+            {
+                var name = parameter.ToDisplayString(GeneratorConstants.FullyQualifiedTypeFormat);
+                clauses.Add($"where {name} : {string.Join(", ", constraints)}");
+            }
+        }
+
+        return string.Join(" ", clauses);
     }
+
+    private static IEnumerable<string> GetConstraintTypes(ITypeParameterSymbol parameter)
+    {
+        if (parameter.HasUnmanagedTypeConstraint)
+        {
+            yield return "unmanaged";
+        }
+        else if (parameter.HasValueTypeConstraint)
+        {
+            yield return "struct";
+        }
+        else if (parameter.HasReferenceTypeConstraint)
+        {
+            yield return parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class";
+        }
+        else if (parameter.HasNotNullConstraint)
+        {
+            yield return "notnull";
+        }
+
+        for (var index = 0; index < parameter.ConstraintTypes.Length; index++)
+        {
+            yield return parameter.ConstraintTypes[index]
+                .WithNullableAnnotation(parameter.ConstraintNullableAnnotations[index])
+                .ToDisplayString(GeneratorConstants.NullableFullyQualifiedTypeFormat);
+        }
+
+        if (parameter.HasConstructorConstraint)
+        {
+            yield return "new()";
+        }
+
+        if (parameter.AllowsRefLikeType)
+        {
+            yield return "allows ref struct";
+        }
+    }
+
+    public static bool IsFileLocal(INamedTypeSymbol typeSymbol)
+        => typeSymbol.IsFileLocal
+            || (typeSymbol.ContainingType is { } containingType && IsFileLocal(containingType));
+
+    public static bool IsPublic(INamedTypeSymbol typeSymbol)
+        => typeSymbol.DeclaredAccessibility == Accessibility.Public
+            && (typeSymbol.ContainingType is not { } containingType || IsPublic(containingType));
 
     public static IEnumerable<INamedTypeSymbol> GetRequestHandlerInterfaces(INamedTypeSymbol typeSymbol)
         => typeSymbol.AllInterfaces.Where(IsRequestHandlerInterface);

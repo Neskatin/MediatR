@@ -19,10 +19,45 @@ internal static class MediatorExtensionSourceWriter
         builder.AppendLine("public static class GeneratedMediatorExtensions");
         builder.AppendLine("{");
 
+        var needsBehaviorInvoker = false;
+        var needsResponseBehaviorInvoker = false;
         foreach (var request in requests)
         {
             behaviorsByRequest.TryGetValue(request.FullTypeName, out var requestBehaviors);
             AppendSendMethod(builder, request, requestBehaviors ?? []);
+            if (requestBehaviors?.Any(static behavior => behavior.InterfaceRequestType is not null) == true)
+            {
+                needsBehaviorInvoker |= request.ResponseType is null;
+                needsResponseBehaviorInvoker |= request.ResponseType is not null;
+            }
+        }
+
+        if (needsBehaviorInvoker)
+        {
+            builder.AppendLine("""
+                    private static global::System.Threading.Tasks.ValueTask InvokeBehavior<TBehavior, TRequest>(
+                        global::System.IServiceProvider serviceProvider,
+                        TRequest request,
+                        global::SecureHive.MediatR.RequestHandlerDelegate next,
+                        global::System.Threading.CancellationToken cancellationToken)
+                        where TRequest : global::SecureHive.MediatR.IRequest
+                        where TBehavior : global::SecureHive.MediatR.IPipelineBehavior<TRequest>
+                        => TBehavior.HandleAsync(serviceProvider, request, next, cancellationToken);
+                """);
+        }
+
+        if (needsResponseBehaviorInvoker)
+        {
+            builder.AppendLine("""
+                    private static global::System.Threading.Tasks.ValueTask<TResponse> InvokeBehavior<TBehavior, TRequest, TResponse>(
+                        global::System.IServiceProvider serviceProvider,
+                        TRequest request,
+                        global::SecureHive.MediatR.RequestHandlerDelegate<TResponse> next,
+                        global::System.Threading.CancellationToken cancellationToken)
+                        where TRequest : global::SecureHive.MediatR.IRequest<TResponse>
+                        where TBehavior : global::SecureHive.MediatR.IPipelineBehavior<TRequest, TResponse>
+                        => TBehavior.HandleAsync(serviceProvider, request, next, cancellationToken);
+                """);
         }
 
         builder.AppendLine("}");
@@ -82,8 +117,6 @@ internal static class MediatorExtensionSourceWriter
                 .Append("        global::SecureHive.MediatR.RequestHandlerDelegate next = () => global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::SecureHive.MediatR.IRequestHandler<")
                 .Append(request.FullTypeName)
                 .AppendLine(">>(serviceProvider).HandleAsync(request, cancellationToken);");
-
-            AppendSpecificBehaviorWrappers(builder, behaviors);
         }
         else
         {
@@ -108,24 +141,37 @@ internal static class MediatorExtensionSourceWriter
                 .Append(", ")
                 .Append(responseType)
                 .AppendLine(">>(serviceProvider).HandleAsync(request, cancellationToken);");
-
-            AppendSpecificBehaviorWrappers(builder, behaviors);
         }
 
+        AppendBehaviorWrappers(builder, request, behaviors);
         builder.AppendLine("        return next();");
         builder.AppendLine("    }");
         builder.AppendLine();
     }
 
-    private static void AppendSpecificBehaviorWrappers(StringBuilder builder, IReadOnlyList<PipelineBehaviorType> behaviors)
+    private static void AppendBehaviorWrappers(StringBuilder builder, RequestType request, IReadOnlyList<PipelineBehaviorType> behaviors)
     {
         foreach (var behavior in behaviors.Reverse())
         {
             builder.AppendLine("        {");
             builder.AppendLine("            var nextBehavior = next;");
             builder.Append("            next = () => ");
-            builder.Append(behavior.ClosedBehaviorType);
-            builder.AppendLine(".HandleAsync(serviceProvider, request, nextBehavior, cancellationToken);");
+            if (behavior.InterfaceRequestType is { } interfaceRequestType)
+            {
+                builder.Append("InvokeBehavior<").Append(behavior.ClosedBehaviorType).Append(", ").Append(interfaceRequestType);
+                if (request.ResponseType is { } responseType)
+                {
+                    builder.Append(", ").Append(responseType);
+                }
+
+                builder.Append('>');
+            }
+            else
+            {
+                builder.Append(behavior.ClosedBehaviorType).Append(".HandleAsync");
+            }
+
+            builder.AppendLine("(serviceProvider, request, nextBehavior, cancellationToken);");
             builder.AppendLine("        }");
         }
     }
