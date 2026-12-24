@@ -930,6 +930,109 @@ public sealed class MediatorSourceGeneratorTests
         AssertCompilesWithoutWarnings(result);
     }
 
+    [Theory]
+    [InlineData("where T : new()", true)]
+    [InlineData("where T : struct", true)]
+    [InlineData("where T : unmanaged", true)]
+    [InlineData("where T : class", false)]
+    [InlineData("", false)]
+    public void Generate_ConstructorBehaviorForGenericResponse_RespectsTypeParameterConstraints(string requestConstraint, bool expectedApplied)
+    {
+        // Arrange
+        var source = CreateBehaviorSource(
+            request: $"public sealed record Read<T> : IQuery<T> {requestConstraint};",
+            behaviorAttribute: "[GlobalPipelineBehavior]",
+            responseConstraint: "where TResponse : new()");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("AuditBehavior<", StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Theory]
+    [InlineData("List<string>", "IEnumerable<object>", true)]
+    [InlineData("IEnumerable<string>", "IEnumerable<object>", true)]
+    [InlineData("string[]", "IEnumerable<object>", true)]
+    [InlineData("IComparer<object>", "IComparer<string>", true)]
+    [InlineData("int", "IComparable<int>", true)]
+    [InlineData("DayOfWeek", "Enum", true)]
+    [InlineData("List<int>", "IEnumerable<object>", false)]
+    [InlineData("List<object>", "IEnumerable<string>", false)]
+    [InlineData("List<string>", "IList<object>", false)]
+    [InlineData("int?", "IComparable", false)]
+    [InlineData("Convertible", "Target", false)]
+    public void Generate_ResponseTypeConstraint_FollowsConversionRules(string responseType, string constraint, bool expectedApplied)
+    {
+        // Arrange
+        var source = "using System.Collections.Generic;\n" + CreateBehaviorSource(
+            request: $$"""
+                public class Target;
+                public class Convertible { public static implicit operator Target(Convertible value) => new(); }
+                public sealed record Read : IQuery<{{responseType}}>;
+                """,
+            behaviorAttribute: "[GlobalPipelineBehavior]",
+            responseConstraint: $"where TResponse : {constraint}");
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("AuditBehavior<", StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+        AssertCompilesWithoutWarnings(result);
+    }
+
+    [Theory]
+    [InlineData("List<string>", "object", "IEnumerable<TItem>", true)]
+    [InlineData("List<object>", "string", "IEnumerable<TItem>", false)]
+    [InlineData("List<string[]>", "object", "IEnumerable<TItem[]>", true)]
+    [InlineData("List<object[]>", "string", "IEnumerable<TItem[]>", false)]
+    [InlineData("Nested", "int", "Outer<TItem>.IInner", true)]
+    [InlineData("Nested", "string", "Outer<TItem>.IInner", false)]
+    [InlineData("Nested", "int", "Outer<TItem>.IInner<TItem>", true)]
+    [InlineData("Nested", "string", "Outer<TItem>.IInner<TItem>", false)]
+    public void Generate_ConstraintReferencesTypeParameter_FollowsConversionRules(string responseType, string itemType, string constraint, bool expectedApplied)
+    {
+        // Arrange
+        var source = $$"""
+            #nullable enable
+            using SecureHive.MediatR;
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Sample;
+
+            public class Outer<T> { public interface IInner; public interface IInner<TInner>; }
+            public class Nested : Outer<int>.IInner, Outer<int>.IInner<int>;
+            public interface IItemQuery<TItem, TResponse> : IQuery<TResponse>;
+            public sealed record Read : IItemQuery<{{itemType}}, {{responseType}}>;
+
+            [GlobalPipelineBehavior]
+            public sealed class ItemBehavior<TItem, TResponse> : IPipelineBehavior<IItemQuery<TItem, TResponse>, TResponse>
+                where TResponse : {{constraint}}
+            {
+                public static ValueTask<TResponse> HandleAsync(IServiceProvider services, IItemQuery<TItem, TResponse> request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next();
+            }
+            """;
+
+        // Act
+        var result = RunGenerator(source);
+
+        // Assert
+        var generated = GetGeneratedText(result, "GeneratedMediatorExtensions");
+        Assert.Equal(expectedApplied, generated.Contains("ItemBehavior<", StringComparison.Ordinal));
+        Assert.Empty(result.Diagnostics);
+        AssertCompilesWithoutWarnings(result);
+    }
+
     [Fact]
     public void Generate_FileLocalGlobalBehavior_ReportsError()
     {

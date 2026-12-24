@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SecureHive.MediatR.SourceGenerators;
@@ -140,7 +141,7 @@ internal static class PipelineBehaviorProvider
     private static PipelineBehaviorType? CreateBehavior(Compilation compilation, INamedTypeSymbol behaviorType, int order, PipelineTarget target)
     {
         var isOpenGeneric = behaviorType.IsGenericType && behaviorType.IsDefinition;
-        var substitutions = isOpenGeneric ? FindApplicableSubstitutions(behaviorType, target) : null;
+        var substitutions = isOpenGeneric ? FindApplicableSubstitutions(compilation, behaviorType, target) : null;
         if (isOpenGeneric && substitutions is null)
         {
             return null;
@@ -186,14 +187,17 @@ internal static class PipelineBehaviorProvider
     public static bool IsPipelineBehaviorType(INamedTypeSymbol typeSymbol)
         => typeSymbol.AllInterfaces.Any(IsPipelineBehaviorInterface);
 
-    private static IReadOnlyDictionary<ITypeSymbol, ITypeSymbol>? FindApplicableSubstitutions(INamedTypeSymbol behaviorType, PipelineTarget request)
+    private static IReadOnlyDictionary<ITypeSymbol, ITypeSymbol>? FindApplicableSubstitutions(
+        Compilation compilation,
+        INamedTypeSymbol behaviorType,
+        PipelineTarget request)
     {
         return behaviorType.AllInterfaces
             .Where(IsPipelineBehaviorInterface)
             .Select(behaviorInterface => InferSubstitutions(behaviorType, behaviorInterface, request))
             .FirstOrDefault(substitutions => substitutions is not null
                 && GetOpenTypeParameters(behaviorType).All(typeParameter =>
-                    TypeParameterConstraintsMatch(typeParameter, substitutions[typeParameter], substitutions)));
+                    TypeParameterConstraintsMatch(compilation, typeParameter, substitutions[typeParameter], substitutions)));
     }
 
     /// <summary>
@@ -281,6 +285,7 @@ internal static class PipelineBehaviorProvider
     }
 
     private static bool TypeParameterConstraintsMatch(
+        Compilation compilation,
         ITypeParameterSymbol typeParameter,
         ITypeSymbol candidate,
         IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
@@ -312,7 +317,7 @@ internal static class PipelineBehaviorProvider
             return false;
         }
 
-        return typeParameter.ConstraintTypes.All(constraintType => SatisfiesConstraint(candidate, constraintType, substitutions));
+        return typeParameter.ConstraintTypes.All(constraintType => SatisfiesConstraint(compilation, candidate, Substitute(compilation, constraintType, substitutions)));
     }
 
     private static bool IsNullableValueType(ITypeSymbol typeSymbol)
@@ -336,67 +341,65 @@ internal static class PipelineBehaviorProvider
             && typeParameter.ConstraintNullableAnnotations.All(static annotation => annotation == NullableAnnotation.Annotated);
     }
 
-    private static bool SatisfiesConstraint(
-        ITypeSymbol candidate,
-        ITypeSymbol constraintType,
-        IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
+    /// <summary>
+    /// Determines whether a type satisfies a constraint type. Only identity, reference, and boxing conversions count.
+    /// </summary>
+    private static bool SatisfiesConstraint(Compilation compilation, ITypeSymbol candidate, ITypeSymbol constraintType)
     {
-        if (constraintType.TypeKind == TypeKind.Interface)
+        var conversion = compilation.ClassifyConversion(candidate, constraintType);
+
+        if (conversion.IsBoxing)
         {
-            // AllInterfaces does not include the candidate, which can be the constraint interface itself.
-            return TypeMatchesConstraint(candidate, constraintType, substitutions)
-                || candidate.AllInterfaces.Any(candidateInterface => TypeMatchesConstraint(candidateInterface, constraintType, substitutions));
+            // Nullable value types box to the interfaces of their underlying type but do not satisfy them as constraints.
+            return !IsNullableValueType(candidate) || constraintType.TypeKind != TypeKind.Interface;
         }
 
-        for (var current = candidate; current is not null; current = current.BaseType)
-        {
-            if (TypeMatchesConstraint(current, constraintType, substitutions))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return conversion.IsIdentity || (conversion.IsImplicit && conversion.IsReference);
     }
 
-    private static bool TypeMatchesConstraint(
-        ITypeSymbol candidateType,
-        ITypeSymbol constraintType,
-        IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
+    /// <summary>
+    /// Replaces the behavior's type parameters in a constraint type with the inferred type arguments.
+    /// </summary>
+    private static ITypeSymbol Substitute(Compilation compilation, ITypeSymbol typeSymbol, IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
     {
-        if (constraintType is ITypeParameterSymbol constraintTypeParameter
-            && substitutions.TryGetValue(constraintTypeParameter, out var substitutedType))
+        if (substitutions.TryGetValue(typeSymbol, out var substitutedType))
         {
-            return SymbolEqualityComparer.Default.Equals(candidateType, substitutedType);
+            return substitutedType;
         }
 
-        if (candidateType is INamedTypeSymbol candidateNamedType
-            && constraintType is INamedTypeSymbol constraintNamedType
-            && candidateNamedType.IsGenericType
-            && constraintNamedType.IsGenericType)
+        // A nested type can use type parameters through its containing type, e.g. Outer<T>.IInner.
+        if (typeSymbol is INamedTypeSymbol { ContainingType.IsGenericType: true } nestedType
+            && Substitute(compilation, nestedType.ContainingType, substitutions) is INamedTypeSymbol containingType)
         {
-            if (!SymbolEqualityComparer.Default.Equals(candidateNamedType.ConstructedFrom, constraintNamedType.ConstructedFrom)
-                || candidateNamedType.TypeArguments.Length != constraintNamedType.TypeArguments.Length)
-            {
-                return false;
-            }
-
-            for (var index = 0; index < candidateNamedType.TypeArguments.Length; index++)
-            {
-                if (!TypeMatchesConstraint(candidateNamedType.TypeArguments[index], constraintNamedType.TypeArguments[index], substitutions))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            var nestedDefinition = containingType.GetTypeMembers(nestedType.Name, nestedType.Arity).Single();
+            return nestedType.Arity == 0
+                ? nestedDefinition
+                : nestedDefinition.Construct(SubstituteTypeArguments(compilation, nestedType, substitutions));
         }
 
-        return SymbolEqualityComparer.Default.Equals(candidateType, constraintType);
+        return typeSymbol switch
+        {
+            INamedTypeSymbol { IsGenericType: true } namedType
+                => namedType.OriginalDefinition.Construct(SubstituteTypeArguments(compilation, namedType, substitutions)),
+            IArrayTypeSymbol arrayType => compilation.CreateArrayTypeSymbol(Substitute(compilation, arrayType.ElementType, substitutions), arrayType.Rank),
+            _ => typeSymbol
+        };
     }
+
+    private static ITypeSymbol[] SubstituteTypeArguments(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        IReadOnlyDictionary<ITypeSymbol, ITypeSymbol> substitutions)
+        => [.. typeSymbol.TypeArguments.Select(typeArgument => Substitute(compilation, typeArgument, substitutions))];
 
     private static bool HasPublicParameterlessConstructor(ITypeSymbol typeSymbol)
     {
+        if (typeSymbol is ITypeParameterSymbol typeParameter)
+        {
+            // Value types always have a public parameterless constructor.
+            return typeParameter.HasConstructorConstraint || typeParameter.IsValueType;
+        }
+
         return typeSymbol is INamedTypeSymbol namedTypeSymbol
             && namedTypeSymbol.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 0 && constructor.DeclaredAccessibility == Accessibility.Public);
     }
