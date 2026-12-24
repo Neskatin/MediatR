@@ -2,7 +2,7 @@
 # Workflow: deployment.yml
 #
 # Purpose:
-#   Deployment workflow for Blueprint.Dotnet.
+#   Deployment workflow for SecureHive.MediatR.
 #
 # Supports:
 #   - GitHub-hosted runners
@@ -52,7 +52,7 @@ jobs:
   # ============================================================
   version:
     name: "Deployment: Version"
-    if: github.repository != 'Neskatin/Blueprint.Dotnet' && github.ref == 'refs/heads/main' # blueprint-guard
+    if: github.ref == 'refs/heads/main'
     uses: Neskatin/Workflows/.github/workflows/build-version.yml@v1.0.1
     with:
       rootDirectory: .
@@ -98,7 +98,7 @@ jobs:
       artifactName: nuget-packages_deployment
       skipDuplicate: true
       dotnetVersion: ${{ needs.build.outputs.dotnetVersion }}
-      environment: Blueprint.Dotnet
+      environment: MediatR
 
   # ============================================================
   # Tag Repository
@@ -117,4 +117,4 @@ jobs:
           {"customTag": "latest", "annotated": true, "force": true}
         ]
       version: ${{ needs.version.outputs.json }}
-      environment: Blueprint.Dotnet
+      environment: MediatR

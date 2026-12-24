@@ -2,7 +2,7 @@
 # Workflow: nightly.yml
 #
 # Purpose:
-#   Nightly validation for Blueprint.Dotnet.
+#   Nightly validation for SecureHive.MediatR.
 #
 # Supports:
 #   - GitHub-hosted runners
@@ -45,7 +45,7 @@ jobs:
   # ============================================================
   validation:
     name: "Nightly: Validation"
-    if: github.repository != 'Neskatin/Blueprint.Dotnet' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') # blueprint-guard
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     uses: Neskatin/Workflows/.github/workflows/build-dotnet.yml@v1.0.1
     with:
       rootDirectory: .

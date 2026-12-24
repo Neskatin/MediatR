@@ -1,231 +1,223 @@
-# Blueprint.Dotnet
+# SecureHive.MediatR
 
-[![PR Validation](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/pr.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/pr.yml)
-[![Nightly](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/nightly.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/nightly.yml)
-[![Deployment](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/deployment.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/deployment.yml)
+[![PR Validation](https://github.com/Neskatin/MediatR/actions/workflows/pr.yml/badge.svg)](https://github.com/Neskatin/MediatR/actions/workflows/pr.yml)
+[![Nightly](https://github.com/Neskatin/MediatR/actions/workflows/nightly.yml/badge.svg)](https://github.com/Neskatin/MediatR/actions/workflows/nightly.yml)
+[![Deployment](https://github.com/Neskatin/MediatR/actions/workflows/deployment.yml/badge.svg)](https://github.com/Neskatin/MediatR/actions/workflows/deployment.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Blueprint/Boilerplate for .NET projects.
+A lightweight mediator and CQS library with source-generator support.
 
-<!-- blueprint:start -->
-## Using this template
+## Installation
 
-This repository is a GitHub template. It gives a new .NET repository a ready-made
-build setup, CI/CD pipelines, dependency updates, license checks, and AI agent
-instructions, so you can start writing code right away.
+| Package                               | Purpose                                                                                                    |
+|---------------------------------------|------------------------------------------------------------------------------------------------------------|
+| `SecureHive.MediatR`                  | Mediator implementation and Microsoft DI registration; includes abstractions transitively.                 |
+| `SecureHive.MediatR.Abstractions`     | Request, handler, and pipeline contracts for projects that do not need the runtime.                        |
+| `SecureHive.MediatR.SourceGenerators` | Compiler analyzer that generates strongly typed dispatch methods; add it to projects that define requests. |
 
-### What's included
-
-| Area                 | What you get                                                                                                   |
-|----------------------|----------------------------------------------------------------------------------------------------------------|
-| Build                | .NET 11 SDK pinned in `global.json`, shared `Directory.Build.props`, nullable enabled, warnings as errors      |
-| Packages             | Central package management, transitive pinning, lock files (locked restore in CI)                              |
-| NuGet sources        | `NuGet.config` with nuget.org and GitHub Packages, scoped via package source mapping                           |
-| Tests                | xUnit v3 on Microsoft.Testing.Platform, code coverage and TRX reports preconfigured for everything in `tests/` |
-| Code style           | Extensive `.editorconfig`, enforced with `dotnet format`                                                       |
-| Versioning           | GitVersion (ContinuousDelivery) with `+semver:` commit message bumps                                           |
-| CI/CD                | PR validation, nightly validation with NuGet Audit, deployment to GitHub Packages with repository tags         |
-| Dependency updates   | Renovate configuration for NuGet packages, the .NET SDK, and .NET tools                                        |
-| License compliance   | `nuget-license` with an allow-list of licenses                                                                 |
-| AI agents            | `AGENTS.md` with coding, testing, and architecture rules, referenced by `CLAUDE.md` and `GEMINI.md`            |
-| Developer experience | `Makefile` with shortcuts, issue templates, PR template, changelog                                             |
-
-### Create a new project
-
-1. Click **Use this template** on [GitHub](https://github.com/Neskatin/Blueprint.Dotnet) and create your repository.
-2. Clone the new repository and run the setup script from its root:
-
-   ```bash
-   ./setup.sh
-   ```
-
-   The script asks for a few values and suggests defaults from the folder name,
-   the git remote, and `Directory.Build.props`. To run it without prompts:
-
-   ```bash
-   ./setup.sh --name My.Project --description "My project" --yes
-   ```
-
-   Run `./setup.sh --help` for all options. Execute the script, do not `source` it.
-
-3. Review the changes, then commit and push:
-
-   ```bash
-   git status && git diff
-   git add -A && git commit -m "Initialize My.Project from Blueprint.Dotnet" && git push
-   ```
-
-### What `setup.sh` does
-
-- Replaces the template name, repository URL, and description in all files
-- Renames `Blueprint.Dotnet.slnx` to `<ProjectName>.slnx`
-- Points the GitHub Packages NuGet source to the owner of your repository
-- Updates authors, company, and the license year
-- Enables the GitHub workflows (they are disabled in the template repository itself)
-- Removes this section from the README
-- Optionally, with the GitHub CLI (`gh`): creates the GitHub environment for
-  publishing and sets the default GitHub Actions token to read-only
-- Deletes itself (keep it with `--keep-script`)
-
-Requirements: `bash`, `perl`, and `git`. `gh` (authenticated) and `jq` are optional.
-
-### After setup
-
-- Install the [Mend Renovate GitHub App](https://github.com/apps/renovate) for your repository.
-- Add the Renovate secret `GITHUB_PACKAGES_TOKEN` (classic PAT with `read:packages`)
-  in the [Mend developer portal](https://developer.mend.io).
-- Protect `main` and require the **PR Validation** checks.
-- Add your first projects (see [Project structure](#project-structure)).
-<!-- blueprint:end -->
-
-## Prerequisites
-
-- [.NET SDK 11](https://dotnet.microsoft.com/download) (the exact version is pinned in `global.json`)
-- `make` (optional, for the shortcuts below)
-
-## Getting started
+Install the runtime and generator into your application:
 
 ```bash
-make restore   # restore local tools and NuGet packages
-make build     # build the solution
-make test      # run all tests
+dotnet add package SecureHive.MediatR
+dotnet add package SecureHive.MediatR.SourceGenerators
+dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 
-Before you open a pull request, run all checks at once:
+The generator is a development dependency: `dotnet add package` marks it as private, so consuming projects explicitly opt into code generation.
+
+## Quick Start
+
+This complete console application defines a request, registers its handler, and dispatches it through the generated extension method:
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using SecureHive.MediatR;
+
+var services = new ServiceCollection();
+services.AddSecureHiveMediator();
+services.AddTransient<IRequestHandler<Greet, string>, GreetHandler>();
+
+await using var provider = services.BuildServiceProvider();
+var mediator = provider.GetRequiredService<IMediator>();
+var greeting = await mediator.SendAsync(new Greet("Ada"));
+
+Console.WriteLine(greeting);
+
+public sealed record Greet(string Name) : IQuery<string>;
+
+public sealed class GreetHandler : IQueryHandler<Greet, string>
+{
+    public ValueTask<string> HandleAsync(Greet request, CancellationToken cancellationToken)
+    {
+        return ValueTask.FromResult($"Hello, {request.Name}!");
+    }
+}
+```
+
+Register handlers against `IRequestHandler<TRequest>` or `IRequestHandler<TRequest, TResponse>`, even when the implementation uses a command or query handler interface. Generated methods resolve these base contracts. `AddSecureHiveMediator()` registers only `IMediator`, with transient lifetime.
+
+## Abstractions
+
+`SecureHive.MediatR.Abstractions` provides explicit command/query contracts for projects that define requests, handlers, or pipeline behaviors without depending on the runtime package:
+
+```csharp
+using SecureHive.MediatR;
+
+public sealed record CreateUser(string Name) : ICommand<Guid>;
+
+public sealed class CreateUserHandler : ICommandHandler<CreateUser, Guid>
+{
+    public ValueTask<Guid> HandleAsync(CreateUser request, CancellationToken cancellationToken)
+    {
+        return ValueTask.FromResult(Guid.NewGuid());
+    }
+}
+```
+
+Available contracts:
+
+- `IMediator`
+- `IRequest`, `IRequest<TResponse>`
+- `ICommand`
+- `ICommand<TResponse>`
+- `IQuery<TResponse>`
+- `IRequestHandler<TRequest>`
+- `IRequestHandler<TRequest, TResponse>`
+- `ICommandHandler<TCommand>`
+- `ICommandHandler<TCommand, TResponse>`
+- `IQueryHandler<TQuery, TResponse>`
+- `IPipelineBehavior<TRequest>`
+- `IPipelineBehavior<TRequest, TResponse>`
+
+`SecureHive.MediatR` references the abstractions package and provides the default mediator and service registration helpers.
+
+## Source Generator
+
+The generator discovers concrete request types that implement `IRequest`, `IRequest<TResponse>`, `ICommand`, `ICommand<TResponse>`, or `IQuery<TResponse>` and emits strongly typed `SendAsync` extension methods.
+
+Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
+
+The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, error `SHMED003` if a request or its response type is inaccessible to generated dispatch, and error `SHMED004` if a `[PipelineBehavior]` cannot be applied to its handler, e.g. because it does not fit any request or is inaccessible to generated code.
+
+```csharp
+using SecureHive.MediatR;
+
+public sealed record CreateUser(string Name) : ICommand<Guid>;
+
+public sealed record GetUser(Guid Id) : IQuery<UserDetails>;
+
+public readonly record struct RebuildIndex : ICommand;
+```
+
+`AddSecureHiveMediator()` registers the mediator. Register each handler explicitly using the `IRequestHandler<TRequest>` or `IRequestHandler<TRequest, TResponse>` contract resolved by generated dispatch methods.
+
+## Response Types
+
+The request decides what is returned. Handlers and generated `SendAsync` methods return `ValueTask<TResponse>` with exactly the declared `TResponse`; requests without a response return `ValueTask`.
+
+```csharp
+public sealed record GetUser(Guid Id) : IQuery<UserDetails>;           // plain value
+public sealed record FindUser(Guid Id) : IQuery<UserDetails?>;         // nullable value
+public sealed record LoadUser(Guid Id) : IQuery<Result<UserDetails>>;  // your own or a third-party result type
+```
+
+A generic behavior can target a result type and, for example, return a failure without calling the handler. Once applied, it runs only for requests whose response is that type:
+
+```csharp
+[GlobalPipelineBehavior]
+public sealed class ValidationBehavior<TRequest, TValue> : IPipelineBehavior<TRequest, Result<TValue>>
+    where TRequest : IRequest<Result<TValue>>
+```
+
+## Pipeline Behaviors
+
+Pipeline behaviors are stateless types with static `HandleAsync` methods. Behaviors can implement the pipeline interface explicitly. Use the provided `IServiceProvider` parameter to resolve any dependencies needed by the behavior.
+
+```csharp
+[GlobalPipelineBehavior]
+public sealed class LoggingRequestBehavior<TRequest> : IPipelineBehavior<TRequest>
+    where TRequest : IRequest
+{
+    public static async ValueTask HandleAsync(
+        IServiceProvider serviceProvider,
+        TRequest request,
+        RequestHandlerDelegate next,
+        CancellationToken cancellationToken = default)
+    {
+        var logger = serviceProvider.GetRequiredService<ILogger<LoggingRequestBehavior<TRequest>>>();
+        logger.LogInformation("Handling {RequestType}", typeof(TRequest).Name);
+
+        await next();
+    }
+}
+```
+
+A behavior runs only where you apply it. Behaviors do not need DI registration for themselves; register their dependencies in the service collection.
+
+| Scope                 | How                                                                         |
+|-----------------------|-----------------------------------------------------------------------------|
+| All matching requests | `[GlobalPipelineBehavior]` on the behavior                                  |
+| All matching requests | `services.AddGlobalPipelineBehavior(typeof(LoggingRequestBehavior<>))`      |
+| One request           | `[PipelineBehavior(typeof(AuditGetUserBehavior))]` on the request's handler |
+
+A global behavior applies to every request that satisfies its type constraints. Requests with and without a response use different interfaces, so covering both takes two behaviors. A behavior can also target a shared base type or interface, e.g. `IPipelineBehavior<IRequest>`.
+
+On a handler that implements multiple handler interfaces, `[PipelineBehavior]` applies the behavior to each compatible request.
+
+Use `AddGlobalPipelineBehavior` for behaviors from another project or package; the attribute is only read from source in the current project. The generator evaluates the call at compile time:
+
+- The behavior must be a `typeof` expression and the order a constant; otherwise error `SHMED002` is reported.
+- The call must be in the project that defines the requests.
+- Wrapping the call in a runtime condition has no effect; the behavior is always applied.
+
+All three accept an order, which defaults to `0`. Lower values run first on entry and last on exit; ties are ordered by the fully qualified behavior type name. A behavior applied in several ways runs once, using the order from the handler attribute, then the registration, then the global attribute.
+
+Add `[IgnoreGlobalPipelineBehavior]` to a handler to skip all global behaviors for its request, no matter how they were made global. Behaviors applied with `[PipelineBehavior]` on that handler still run. Like `[PipelineBehavior]`, it must be in the project that defines the request.
+
+Dispatch for a generic request is generated once for all type arguments. Both handler attributes therefore need a generic handler, e.g. `Handler<T> : IQueryHandler<GetItem<T>, T>`. On a handler for a closed request such as `GetItem<int>`, `[PipelineBehavior]` reports `SHMED004` and `[IgnoreGlobalPipelineBehavior]` has no effect.
+
+```csharp
+[IgnoreGlobalPipelineBehavior]
+[PipelineBehavior(typeof(AuditGetUserBehavior))]
+public sealed class GetUserHandler : IQueryHandler<GetUser, UserDetails>
+```
+
+The following handler sets an explicit order:
+
+```csharp
+public sealed record GetUser(Guid Id) : IQuery<UserDetails>;
+
+[PipelineBehavior(typeof(AuditGetUserBehavior), Order = 10)]
+public sealed class GetUserHandler : IQueryHandler<GetUser, UserDetails>
+{
+    public ValueTask<UserDetails> HandleAsync(GetUser request, CancellationToken cancellationToken)
+    {
+        return ValueTask.FromResult(new UserDetails(request.Id, "Ada"));
+    }
+}
+```
+
+All async methods use the `Async` postfix, including `SendAsync` and `HandleAsync`.
+
+## Sample
+
+See `samples/SecureHive.MediatR.Sample` for a runnable console sample that registers handlers with Microsoft DI and executes generated CQS requests through `IMediator`.
 
 ```bash
-make check     # restore, build, test, lint, license
+dotnet run --project samples/SecureHive.MediatR.Sample/SecureHive.MediatR.Sample.csproj
 ```
 
-### Make targets
+## Development
 
-| Target          | Description                                                  |
-|-----------------|--------------------------------------------------------------|
-| `make help`     | List all targets                                             |
-| `make restore`  | Restore local dotnet tools and NuGet packages                |
-| `make build`    | Build the solution                                           |
-| `make test`     | Run all tests                                                |
-| `make coverage` | Run tests with code coverage and create an HTML report       |
-| `make format`   | Apply code formatting                                        |
-| `make lint`     | Check code formatting without changing files                 |
-| `make license`  | Check the licenses of all NuGet packages                     |
-| `make outdated` | List outdated NuGet packages                                 |
-| `make version`  | Show the version calculated by GitVersion                    |
-| `make clean`    | Remove build output and test results                         |
-| `make check`    | Run all pre-PR checks                                        |
+Requires the .NET SDK pinned in `global.json`.
 
-Use `CONFIGURATION=Release` to build in release mode, e.g. `make build CONFIGURATION=Release`.
-
-Without `make`, use the `dotnet` CLI directly:
+Run all checks (build, test, lint, license) with:
 
 ```bash
-dotnet tool restore
-dotnet build
-dotnet test
-dotnet format
+make check
 ```
 
-### Private GitHub Packages
-
-Packages matching `SecureHive.*` are restored from GitHub Packages. CI authenticates
-this source automatically. Locally, authenticate once with a personal access token
-with the `read:packages` scope:
-
-```bash
-dotnet nuget update source GitHub -u <github-user> -p <token> --store-password-in-clear-text
-```
-
-On Windows, you can omit `--store-password-in-clear-text`.
-
-## Project structure
-
-```text
-.
-├── src/                       # Application and library projects (packed as NuGet packages)
-├── tests/                     # Test projects (xUnit v3, Microsoft.Testing.Platform)
-├── .github/                   # Workflows, issue and pull request templates
-├── Directory.Build.props      # Shared build and package settings
-├── Directory.Packages.props   # Central package versions
-├── global.json                # Pinned .NET SDK and test runner
-├── GitVersion.yml             # Versioning configuration
-├── NuGet.config               # Package sources and source mapping
-├── renovate.json5             # Dependency update configuration
-└── AGENTS.md                  # Instructions for AI coding agents
-```
-
-Conventions:
-
-- Put production projects in `src/` and test projects in `tests/`.
-- Name test projects `<Project>.Test` and `<Project>.IntegrationTest`. They get access
-  to `internal` members of `<Project>` automatically.
-- Projects in `tests/` reference xUnit, code coverage, and TRX reporting automatically.
-  Do not add these packages again.
-- Add package versions only to `Directory.Packages.props`, never to a project file.
-- Commit the `packages.lock.json` files. CI restores in locked mode and fails if
-  they are out of date.
-
-Example: add a library and its tests
-
-```bash
-dotnet new classlib -o src/My.Library
-dotnet new console -o tests/My.Library.Test
-dotnet sln add src/My.Library tests/My.Library.Test
-dotnet add tests/My.Library.Test reference src/My.Library
-```
-
-## CI/CD
-
-All workflows use the reusable workflows from
-[Neskatin/Workflows](https://github.com/Neskatin/Workflows).
-
-| Workflow                                            | Trigger                                    | What it does                                                         |
-|-----------------------------------------------------|--------------------------------------------|----------------------------------------------------------------------|
-| [PR Validation](.github/workflows/pr.yml)           | Pull requests to `main`, manual            | Lint, test, build, and pack (no publishing)                          |
-| [Nightly](.github/workflows/nightly.yml)            | Daily at 02:00 UTC on `main`, manual       | Lint, test, build, and NuGet Audit (fails on high vulnerabilities)   |
-| [Deployment](.github/workflows/deployment.yml)      | Push to `main` with changes in `src/` etc. | Version, pack, publish to GitHub Packages, tag `v<version>` and `latest` |
-
-Publishing and tagging run in the GitHub Environment `Blueprint.Dotnet`. Add protection
-rules there if releases need an approval.
-
-## Versioning
-
-Versions are calculated by [GitVersion](https://gitversion.net) from git history and
-`v`-prefixed tags. By default, each release increments the patch version. To bump a
-different part, add one of these to a commit message (the
-[pull request template](.github/pull_request_template.md) has a block for it):
-
-```text
-+semver: major
-+semver: minor
-+semver: patch
-```
-
-Run `make version` to see the version for the current commit.
-
-## Dependency updates
-
-[Renovate](https://docs.renovatebot.com) opens pull requests for NuGet packages, the
-.NET SDK in `global.json`, and the tools in `dotnet-tools.json` once a month. Minor
-and patch NuGet updates are grouped, major updates get their own pull request.
-Security updates ignore the schedule. Nothing is merged automatically.
-
-## License compliance
-
-`make license` checks all direct and transitive packages against the allowed licenses
-in `nuget-allowed-types.json`. Run it whenever you add or update a package. Use the
-other `nuget-*.json` files to ignore packages or to fix packages with missing or
-wrong license information.
-
-## AI coding agents
-
-`AGENTS.md` contains the rules for coding, testing, architecture, and pull requests.
-`CLAUDE.md` and `GEMINI.md` reference it, so all agents follow the same rules.
-Update `AGENTS.md` when your project's conventions change.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Record notable changes in
-[CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

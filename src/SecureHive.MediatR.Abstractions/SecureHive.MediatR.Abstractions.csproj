@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>SecureHive.MediatR</RootNamespace>
+    <PackageId>SecureHive.MediatR.Abstractions</PackageId>
+    <Description>Abstractions for SecureHive.MediatR CQS request types, handlers, and pipeline behaviors.</Description>
+  </PropertyGroup>
+
+</Project>
