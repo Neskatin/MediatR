@@ -1,0 +1,13 @@
+<Project>
+
+  <!--
+    IsAotCompatible adds an implicit reference to Microsoft.NET.ILLink.Tasks whose version follows the
+    installed SDK patch. Pin it so packages.lock.json stays valid across SDK patch versions (NU1004).
+  -->
+  <ItemGroup>
+    <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks">
+      <ILLinkPackVersion Condition="'%(KnownILLinkPack.TargetFramework)' == 'net11.0'">11.0.0</ILLinkPackVersion>
+    </KnownILLinkPack>
+  </ItemGroup>
+
+</Project>

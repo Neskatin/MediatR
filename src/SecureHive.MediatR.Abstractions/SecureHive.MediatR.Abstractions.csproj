@@ -4,6 +4,7 @@
     <RootNamespace>SecureHive.MediatR</RootNamespace>
     <PackageId>SecureHive.MediatR.Abstractions</PackageId>
     <Description>Abstractions for SecureHive.MediatR CQS request types, handlers, and pipeline behaviors.</Description>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
 </Project>
