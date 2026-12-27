@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+### Added
+
+- `SecureHive.MediatR` and `SecureHive.MediatR.Abstractions` are now marked as compatible with trimming and Native AOT.
+
 ### Changed
 
 - `SecureHive.MediatR` now includes the source generator, so a single package reference is enough.
