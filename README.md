@@ -9,21 +9,21 @@ A lightweight mediator and CQS library with source-generator support.
 
 ## Installation
 
-| Package                               | Purpose                                                                                                    |
-|---------------------------------------|------------------------------------------------------------------------------------------------------------|
-| `SecureHive.MediatR`                  | Mediator implementation and Microsoft DI registration; includes abstractions transitively.                 |
-| `SecureHive.MediatR.Abstractions`     | Request, handler, and pipeline contracts for projects that do not need the runtime.                        |
-| `SecureHive.MediatR.SourceGenerators` | Compiler analyzer that generates strongly typed dispatch methods; add it to projects that define requests. |
+| Package                           | Purpose                                                                                                                                |
+|-----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `SecureHive.MediatR`              | Mediator implementation, Microsoft DI registration, and the source generator for dispatch methods; includes abstractions transitively. |
+| `SecureHive.MediatR.Abstractions` | Request, handler, and pipeline contracts for projects that need neither the runtime nor generated dispatch methods.                    |
 
-Install the runtime and generator into your application:
+Install the package into your application:
 
 ```bash
 dotnet add package SecureHive.MediatR
-dotnet add package SecureHive.MediatR.SourceGenerators
 dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 
-The generator is a development dependency: `dotnet add package` marks it as private, so consuming projects explicitly opt into code generation.
+The generator runs only in projects that reference `SecureHive.MediatR` directly. NuGet does not pass it on to projects that receive the package transitively.
+
+When upgrading from 1.0.0, remove the `SecureHive.MediatR.SourceGenerators` package reference. The generator is now included in the main package, and the separate package no longer receives updates.
 
 ## Quick Start
 
@@ -95,7 +95,7 @@ Available contracts:
 
 The generator discovers concrete request types that implement `IRequest`, `IRequest<TResponse>`, `ICommand`, `ICommand<TResponse>`, or `IQuery<TResponse>` and emits strongly typed `SendAsync` extension methods.
 
-Discovery operates on source types in the current compilation. If requests live in a separate contracts project, install the generator and the runtime package there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The runtime package alone does not generate dispatch methods.
+Discovery operates on source types in the current compilation. If requests live in a separate contracts project, reference `SecureHive.MediatR` directly there so the project emits its dispatch methods. Import `SecureHive.MediatR` at the call site and keep the request's concrete type available; dispatch overloads are generated per request type. The abstractions package alone does not generate dispatch methods.
 
 The generator reports warning `SHMED001` if multiple handlers in the compilation target the same request, error `SHMED002` if a global pipeline behavior cannot be applied, error `SHMED003` if a request or its response type is inaccessible to generated dispatch, and error `SHMED004` if a `[PipelineBehavior]` cannot be applied to its handler, e.g. because it does not fit any request or is inaccessible to generated code.
 

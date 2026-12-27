@@ -2,11 +2,21 @@
 
   <PropertyGroup>
     <PackageId>SecureHive.MediatR</PackageId>
-    <Description>A lightweight mediator and CQS library with source-generator support.</Description>
+    <Description>A lightweight mediator and CQS library with an included source generator for strongly typed request dispatch.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SecureHive.MediatR.Abstractions\SecureHive.MediatR.Abstractions.csproj"/>
+  </ItemGroup>
+
+  <!-- Build-order reference only: the generator is shipped inside this package and must not run on this project. -->
+  <ItemGroup>
+    <ProjectReference Include="..\SecureHive.MediatR.SourceGenerators\SecureHive.MediatR.SourceGenerators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\SecureHive.MediatR.SourceGenerators\bin\$(Configuration)\netstandard2.0\SecureHive.MediatR.SourceGenerators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false"/>
+    <None Include="..\SecureHive.MediatR.SourceGenerators\bin\$(Configuration)\netstandard2.0\SecureHive.MediatR.SourceGenerators.pdb" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false"/>
   </ItemGroup>
 
 </Project>
